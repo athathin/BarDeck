@@ -1,0 +1,20 @@
+# Changelog
+
+What changed in each version of BarDeck. The newest version is always on the
+[releases page](https://github.com/athathin/BarDeck/releases/latest), and BarDeck installs it by itself (Settings › About).
+
+## 0.1.0 (27 Dec 2026)
+
+The first version on GitHub.
+
+- **The bar**: islands for apps, date and weather, memory, processor, graphics cards, disks, network, screen time and more. Drag to reorder; on every screen, top or bottom; it can hide by itself.
+- **The pill**: music with a live sound wave, timer, next event, notifications, login codes to copy, microphone and camera in use. A click opens the home panel.
+- **Start and search** (Win): apps, games, settings, sums, the web, and files on every built-in drive while you type.
+- **Windows**: live previews that can be dragged to another screen, Alt+Tab with a filter, parts of the screen (Win+Z), saved window groups.
+- **Clipboard** (Win+V), **emoji and GIFs** (Win+.), **screenshots** (Win+Shift+S), **text from the screen** (Win+Shift+T), **screen recording** (Win+Shift+R).
+- **Quick settings** (Win+A): Wi-Fi, Bluetooth, sound for each app, brightness (external monitors too), power mode, night light, tray icons.
+- **Right-click menus** of the desktop, files and tray icons in the same look.
+- **The other Deck apps**: the phone and its calls (SyncDeck), tasks and events (PlanDeck), songs, games and questions in the search, Win+E for FileDeck.
+- **AI plan limits** and **agents** at a glance, **desktop gadgets**, and brightness, volume and music along the edges of a touchpad.
+- **Everything can be switched off**, and each key handed back to Windows.
+- **Updates by itself**, and AppDeck installs it too. Only versions signed by the developer are installed.

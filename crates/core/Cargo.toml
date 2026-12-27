@@ -1,0 +1,15 @@
+[package]
+name = "bardeck-core"
+description = "Configuration, layout and logic of BarDeck, free of OS code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+bardeck-shapes.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+memchr.workspace = true
