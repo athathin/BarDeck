@@ -34,7 +34,15 @@ pub struct TextStyle {
     pub wrap: bool,
 }
 
-type Key = (u32, u16, Align, bool, bool);
+type Key = (u32, u16, Align, bool, Face);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Face {
+    Text,
+    Icons,
+    /// The icons of Windows 10, as the other Deck apps have them.
+    Classic,
+}
 
 /// Fonts; the same for every device.
 pub struct Shared {
@@ -81,15 +89,15 @@ impl Shared {
             self.dwrite.GetSystemFontCollection(&mut c, false).is_ok() && c.is_some_and(|c: IDWriteFontCollection| c.FindFamilyName(&HSTRING::from(name), &mut i, &mut ok).is_ok()) && ok.as_bool()
         }
     }
-    fn format(&self, size: f32, weight: u16, align: Align, wrap: bool, icon: bool) -> Result<IDWriteTextFormat> {
-        let key = ((size * 100.0) as u32, weight, align, wrap, icon);
+    fn format(&self, size: f32, weight: u16, align: Align, wrap: bool, face: Face) -> Result<IDWriteTextFormat> {
+        let key = ((size * 100.0) as u32, weight, align, wrap, face);
         if let Some(f) = self.formats.borrow().get(&key) {
             return Ok(f.clone());
         }
         unsafe {
             let fam = self.family.borrow();
-            let name = if icon {
-                HSTRING::from(if self.has_family(ICONS) { ICONS } else { ICONS_FALLBACK })
+            let name = if face != Face::Text {
+                HSTRING::from(if face == Face::Icons && self.has_family(ICONS) { ICONS } else { ICONS_FALLBACK })
             } else if size >= 18.0 {
                 fam.1.clone()
             } else {
@@ -103,7 +111,7 @@ impl Shared {
             })?;
             f.SetParagraphAlignment(if wrap { DWRITE_PARAGRAPH_ALIGNMENT_NEAR } else { DWRITE_PARAGRAPH_ALIGNMENT_CENTER })?;
             f.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP })?;
-            if !icon {
+            if face == Face::Text {
                 let dots = self.dwrite.CreateEllipsisTrimmingSign(&f)?;
                 f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, &dots)?;
             }
@@ -113,7 +121,7 @@ impl Shared {
     }
     fn layout(&self, text: &str, size: f32, weight: u16, wrap: Option<f32>) -> Result<IDWriteTextLayout> {
         unsafe {
-            let f = self.format(size, weight, Align::Left, wrap.is_some(), false)?;
+            let f = self.format(size, weight, Align::Left, wrap.is_some(), Face::Text)?;
             let l = self.dwrite.CreateTextLayout(&text.encode_utf16().collect::<Vec<_>>(), &f, wrap.unwrap_or(1e5), 1e5)?;
             l.SetTypography(&self.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX })?;
             Ok(l)
@@ -346,7 +354,7 @@ impl<'a> Painter<'a> {
         let Some(b) = self.brush(t.color) else { return };
         unsafe {
             let sh = &self.gfx.shared;
-            let Ok(f) = sh.format(t.size, t.weight, t.align, t.wrap, false) else { return };
+            let Ok(f) = sh.format(t.size, t.weight, t.align, t.wrap, Face::Text) else { return };
             let utf: Vec<u16> = s.encode_utf16().collect();
             let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
             let all = DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 };
@@ -366,12 +374,19 @@ impl<'a> Painter<'a> {
     }
     /// A glyph from the system icon font, centred in `a`.
     pub fn icon(&self, glyph: char, a: Rect, size: f32, col: Color) {
+        self.glyph(glyph, a, size, col, Face::Icons);
+    }
+    /// The same icon in the older drawing.
+    pub fn classic_icon(&self, glyph: char, a: Rect, size: f32, col: Color) {
+        self.glyph(glyph, a, size, col, Face::Classic);
+    }
+    fn glyph(&self, glyph: char, a: Rect, size: f32, col: Color, face: Face) {
         if !self.sees(a) {
             return;
         }
         let Some(b) = self.brush(col) else { return };
         unsafe {
-            let Ok(f) = self.gfx.shared.format(size, 400, Align::Center, false, true) else { return };
+            let Ok(f) = self.gfx.shared.format(size, 400, Align::Center, false, face) else { return };
             let mut buf = [0u16; 2];
             let grow = a.inset(-size, -size);
             self.dc.DrawText(glyph.encode_utf16(&mut buf), &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);

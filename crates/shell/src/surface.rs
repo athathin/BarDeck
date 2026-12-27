@@ -267,6 +267,8 @@ pub struct Page {
     size: Rect,
     body: Option<Body>,
     hover: Option<Frame>,
+    /// The highlight that is there now is a plain one.
+    plain: bool,
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
@@ -296,6 +298,7 @@ impl Page {
             size: Rect::default(),
             body: None,
             hover: None,
+            plain: false,
             ring: None,
             focus: None,
             caret: None,
@@ -628,6 +631,9 @@ impl Page {
 
     /// A place gives way under the finger and lights up from there; `None` when it is let go.
     pub fn press(&mut self, cx: &Cx, p: Place, at: Option<(f32, f32)>) -> Result<()> {
+        if self.spot(p).is_some_and(|s| s.plain) {
+            return Ok(());
+        }
         let k = cx.scale;
         let frame = match p {
             Place::Chrome(_) => self.hover.as_ref(),
@@ -723,7 +729,9 @@ impl Page {
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
         let k = cx.scale;
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, self.lit(s, k), s.glow?))));
-        let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());
+        let plain = p.and_then(|p| self.spot(p)).is_some_and(|s| s.plain);
+        let still = std::mem::replace(&mut self.plain, plain) || plain;
+        let (time, spring) = if still { (Duration::ZERO, None) } else { (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback()) };
         // Within a list the highlight slides, across the page it does not.
         let near = |f: &Frame, r: Rect| {
             spring.filter(|_| {
@@ -739,6 +747,7 @@ impl Page {
                     self.hover = Some(f);
                 }
                 let f = self.hover.as_ref().unwrap();
+                f.color(cx.gfx, if plain { cx.st.pal.solid.veil(cx.st.pal.raised) } else { cx.st.pal.glow })?;
                 f.go(r, q * k, near(f, r), time)?;
                 done[0] = true;
             }

@@ -81,12 +81,16 @@ pub fn draw(ui: &mut Ui, p: Page) {
         if on {
             ui.p.fill(r, 0.0, c.card);
         }
-        ui.spot(r, name, 0.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
+        let s = ui.spot(r, name, 0.0, Act::Open(What::Settings(x)));
+        (s.role, s.plain) = (Role::Radio(on), true);
+        if on {
+            s.glow = None;
+        }
         let mut q = r;
         q.cut_left(28.0);
         q.cut_right(8.0);
         let colour = if on { c.text } else { c.dim };
-        ui.p.icon(gl, q.cut_left(16.0), 16.0, colour);
+        ui.p.classic_icon(gl, q.cut_left(16.0), 16.0, colour);
         q.cut_left(16.0);
         ui.text(name, q, 15.0, if on { 600 } else { 400 }, colour);
     }
@@ -162,7 +166,7 @@ impl<'u, 'a, 'p> List<'u, 'a, 'p> {
                 let mut q = rect(r.x, r.y, w, r.h);
                 self.ui.spot(q.inset(0.0, 2.0), &format!("Open {name}"), 8.0, Act::Open(What::Settings(p)));
                 q.cut_left(8.0);
-                self.ui.p.icon(gl, q.cut_left(16.0), 14.0, c.accent);
+                self.ui.p.classic_icon(gl, q.cut_left(16.0), 14.0, c.accent);
                 q.cut_left(9.0);
                 self.ui.p.icon(g::RIGHT, q.cut_right(22.0), 9.0, c.faint);
                 self.ui.text(name, q, 13.0, 600, c.dim);

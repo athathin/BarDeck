@@ -7,6 +7,8 @@ What changed in each version of BarDeck. The newest version is always on the
 
 Fixed:
 - Closing or minimising the settings after Start was opened over them gives the keyboard back to the program you were in, and not to the bar.
+- The pages in the settings have the same icons as in the other Deck apps, and the plain highlight without sliding, fading or lighting up.
+- Uninstalling BarDeck without AppDeck also moves the program itself to the Recycle Bin, wherever it is, and removes its desktop shortcut. Before, only a copy put there with `--install` was deleted.
 
 ## 0.1.2 (27 Dec 2026)
 

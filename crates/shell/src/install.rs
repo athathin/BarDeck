@@ -191,6 +191,11 @@ pub fn uninstall() -> Done {
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
     let _ = clean_up();
+    // Shortcuts are read by a COM object. Only one to this very file goes.
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    for l in Link::ALL {
+        let _ = link(l, false);
+    }
     set_autostart(false)?;
     let _ = std::fs::remove_file(shortcut());
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
@@ -200,17 +205,31 @@ pub fn uninstall() -> Done {
         let _ = std::fs::remove_dir_all(util::data_dir());
     }
     ask("BarDeck has been removed.", MB_OK | MB_ICONINFORMATION);
-    if exe() == to {
-        crate::update::clean();
-        // A running program cannot delete itself, so a command does it a moment later:
-        // this one file, and its folder if nothing else is in it.
-        let line = format!("/C ping -n 4 127.0.0.1 >nul & del /q \"{}\" & rmdir \"{}\"", to.display(), home().display());
-        Command::new("cmd.exe").raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW.0).spawn().map_err(wrong)?;
-    } else {
+    crate::update::clean();
+    to_the_bin(&leaves(&exe(), &util::data_dir()), std::process::id())?;
+    if exe() != to {
         let _ = std::fs::remove_file(&to);
         let _ = std::fs::remove_dir(home());
     }
     Ok(())
+}
+
+/// What goes with the program: its folder if that has its name, as with the other Deck apps, or else only the file itself.
+fn leaves(exe: &Path, data: &Path) -> PathBuf {
+    let own = |d: &&Path| d.file_name().is_some_and(|n| n.eq_ignore_ascii_case(APP)) && !data.starts_with(d);
+    exe.parent().filter(own).unwrap_or(exe).into()
+}
+/// A running program cannot remove itself, so somebody else does it as soon as it has ended.
+fn to_the_bin(what: &Path, after: u32) -> Done {
+    let how = if what.is_dir() { "DeleteDirectory" } else { "DeleteFile" };
+    let script = format!(
+        "Wait-Process -Id {after} -Timeout 30 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500; Add-Type -AssemblyName Microsoft.VisualBasic; \
+         [Microsoft.VisualBasic.FileIO.FileSystem]::{how}('{}', 'OnlyErrorDialogs', 'SendToRecycleBin')",
+        what.display().to_string().replace('\'', "''")
+    );
+    let shell = folder("SystemRoot", r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let args = ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script];
+    Command::new(shell).args(args).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW.0).spawn().map(drop).map_err(wrong)
 }
 
 pub fn failed(e: &Error) {
@@ -347,6 +366,31 @@ pub fn claude_line() {
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_what_is_ours_goes_with_the_program() {
+        let data = Path::new(r"C:\U\AppData\Local\BarDeck");
+        let goes = |exe: &str| leaves(Path::new(exe), data).to_string_lossy().into_owned();
+        assert_eq!(goes(r"C:\Apps\BarDeck\bardeck.exe"), r"C:\Apps\BarDeck");
+        // Among the downloads there are other things.
+        assert_eq!(goes(r"C:\U\Downloads\BarDeck-win-x64.exe"), r"C:\U\Downloads\BarDeck-win-x64.exe");
+        // The settings go only when the user says so.
+        assert_eq!(goes(r"C:\U\AppData\Local\BarDeck\bardeck.exe"), r"C:\U\AppData\Local\BarDeck\bardeck.exe");
+    }
+    /// Puts a small folder in the Recycle Bin, so only by hand: `cargo test -- --ignored recycle`.
+    #[test]
+    #[ignore]
+    fn recycle() {
+        let dir = std::env::temp_dir().join("it's a test").join(APP);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("bardeck.exe"), "x").unwrap();
+        to_the_bin(&dir, u32::MAX - 3).unwrap();
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        while dir.exists() && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert!(!dir.exists());
+        std::fs::remove_dir(dir.parent().unwrap()).unwrap();
+    }
     #[test]
     fn only_a_task_that_starts_this_file_is_ours() {
         let file = Path::new(r"C:\A & B\bardeck.exe");

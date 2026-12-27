@@ -14,6 +14,13 @@ pub const fn rgb(hex: u32) -> Color {
 }
 
 impl Color {
+    /// The thinnest layer that makes this colour look like that one, for what lies above text.
+    pub fn veil(self, to: Color) -> Color {
+        let all = [(self.r, to.r), (self.g, to.g), (self.b, to.b)];
+        let a = all.iter().map(|&(f, t)| if t > f { (t - f) / (1.0 - f) } else { (f - t) / f.max(1e-6) }).fold(0.0, f32::max).clamp(0.001, 1.0);
+        let [r, g, b] = all.map(|(f, t)| (f + (t - f) / a).clamp(0.0, 1.0));
+        Color { r, g, b, a }
+    }
     pub const WHITE: Color = rgb(0xffffff);
     pub const BLACK: Color = rgb(0);
     pub const fn alpha(self, a: f32) -> Color {
@@ -208,6 +215,18 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_veil_turns_one_colour_into_another() {
+        for dark in [true, false] {
+            let p = Palette::new(dark, Color::BLACK, 0.8);
+            let v = p.solid.veil(p.raised);
+            assert!(v.a < 0.5, "the text underneath stays readable");
+            let seen = |v: f32, c: f32, a: f32| v * (1.0 - a) + c * a;
+            for (from, over, to) in [(p.solid.r, v.r, p.raised.r), (p.solid.g, v.g, p.raised.g), (p.solid.b, v.b, p.raised.b)] {
+                assert!((seen(from, over, v.a) - to).abs() < 0.004 && (0.0..=1.0).contains(&over));
+            }
+        }
+    }
     #[test]
     fn hsl_round_trip() {
         for c in [0x336699, 0xffcc00, 0x10ff80, 0x7f7f7f, 0xd76689] {
