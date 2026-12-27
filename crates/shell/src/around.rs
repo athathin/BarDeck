@@ -53,7 +53,7 @@ impl App {
             self.drop_on = id;
         }
     }
-    pub fn spring(&mut self) {
+    pub fn spring(&self) {
         let windows = self.drop_on.as_ref().and_then(|id| self.st.tasks.iter().find(|t| t.id == *id)).map(|t| &t.windows[..]);
         if let Some(h) = windows.and_then(|w| to_show(w, self.st.active)) {
             wins::activate(h);
@@ -180,7 +180,7 @@ impl App {
 
     // The rest.
 
-    pub fn eject(&mut self, letter: char) {
+    pub fn eject(&self, letter: char) {
         let link = self.link.clone();
         util::thread("eject", move || {
             link.send(match usb::eject(letter) {

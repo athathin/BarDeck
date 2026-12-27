@@ -1590,7 +1590,7 @@ impl App {
     fn follow_bluetooth(&self) {
         audio::FOLLOW_BLUETOOTH.store(self.st.cfg.general.follow_bluetooth && !self.run.trial, Relaxed);
     }
-    fn listen_to_pad(&mut self) {
+    fn listen_to_pad(&self) {
         let setup = self.st.cfg.pad.setup(self.st.visible_track().is_some());
         os::pad::listen(setup.filter(|_| !self.run.trial), self.link.post(Msg::Pad));
     }
@@ -1985,7 +1985,7 @@ impl App {
         self.full_enough();
         power_source_changed(before, b)
     }
-    fn refresh_power(&mut self) {
+    fn refresh_power(&self) {
         let _ = self.to.power.send(power::Pick::Refresh);
         let _ = self.to.light.send(power::Cmd::Refresh);
     }
@@ -2568,7 +2568,7 @@ impl App {
         self.after(Tick::TrayMenu, 500);
     }
 
-    pub fn resume_tray_input(&mut self, input: isize) {
+    pub fn resume_tray_input(&self, input: isize) {
         if !self.run.hands_off && self.tray_menu.as_ref().is_some_and(|menu| menu.input == input) && wins::foreground() != input {
             win::focus(input);
         }

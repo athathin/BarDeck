@@ -628,7 +628,7 @@ impl App {
             }
         }
     }
-    fn slide_end(&mut self, s: &Slide) {
+    fn slide_end(&self, s: &Slide) {
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(Cmd::Seek(t.position));

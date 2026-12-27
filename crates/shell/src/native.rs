@@ -101,7 +101,7 @@ impl App {
         }
     }
     /// From a third menu to the one before.
-    pub fn back_native(&mut self) {
+    pub fn back_native(&self) {
         if let [.., n, _] = &self.st.native[..] {
             menus::shut(n.window);
         }

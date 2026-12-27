@@ -127,7 +127,7 @@ impl App {
         self.dirty |= topic::LISTS;
     }
     /// Large pictures come in one by one while somebody goes through the list.
-    pub fn thin_out(&mut self) {
+    pub fn thin_out(&self) {
         let shot = self.st.shot.and_then(|s| Some(format!("{BIG}{}", self.st.stash.get(s.id)?.face()?)));
         let open = matches!(self.panel(), Some(What::Clips | What::Shot));
         let mut icons = self.st.icons.borrow_mut();
