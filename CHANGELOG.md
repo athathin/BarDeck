@@ -3,6 +3,11 @@
 What changed in each version of BarDeck. The newest version is always on the
 [releases page](https://github.com/athathin/BarDeck/releases/latest), and BarDeck installs it by itself (Settings › System).
 
+## 0.1.3 (27 Dec 2026)
+
+Fixed:
+- Closing or minimising the settings after Start was opened over them gives the keyboard back to the program you were in, and not to the bar.
+
 ## 0.1.2 (27 Dec 2026)
 
 Changed:

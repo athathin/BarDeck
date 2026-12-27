@@ -310,6 +310,9 @@ pub fn inside(h: isize) -> Option<(i32, i32, i32, i32, f32)> {
         (r.right > 0 && r.bottom > 0 && !IsIconic(hwnd(h)).as_bool()).then(|| (p.x, p.y, r.right, r.bottom, dpi(hwnd(h)) as f32 / 96.0))
     }
 }
+pub fn minimised(h: isize) -> bool {
+    unsafe { IsIconic(hwnd(h)).as_bool() }
+}
 /// Bring it up, from wherever it is.
 pub fn present(h: isize, take: bool) {
     unsafe {

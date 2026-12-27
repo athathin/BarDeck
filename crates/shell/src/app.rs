@@ -2074,7 +2074,8 @@ impl App {
         if self.window() != Some(h) {
             return;
         }
-        if self.in_window {
+        let used = self.in_window;
+        if used {
             self.set_field(None);
         }
         self.commit_field();
@@ -2087,6 +2088,10 @@ impl App {
         self.grab = crate::input::Grab::None;
         (self.shown.window, self.in_window) = (None, false);
         self.screens.retain(|s| !s.framed);
+        if used {
+            // Windows gives the keyboard to the next window of the same program: the bar, which has no use for it.
+            self.arrive();
+        }
         self.dirty |= topic::VIEW;
         self.later(Tick::Trim, 5000);
     }
@@ -2094,6 +2099,9 @@ impl App {
         let Some(s) = self.screens.iter_mut().find(|s| s.framed && s.input == h) else { return };
         if s.fit(&self.st) {
             let _ = s.restyle(&self.st, self.motion, true, None);
+        }
+        if win::minimised(h) {
+            self.arrive();
         }
         self.dirty |= topic::VIEW;
     }
