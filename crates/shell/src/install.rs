@@ -376,20 +376,33 @@ mod tests {
         // The settings go only when the user says so.
         assert_eq!(goes(r"C:\U\AppData\Local\BarDeck\bardeck.exe"), r"C:\U\AppData\Local\BarDeck\bardeck.exe");
     }
-    /// Puts a small folder in the Recycle Bin, so only by hand: `cargo test -- --ignored recycle`.
+    /// Puts a small folder and a file in the Recycle Bin, so only by hand: `cargo test -- --ignored recycle`.
     #[test]
     #[ignore]
     fn recycle() {
-        let dir = std::env::temp_dir().join("it's a test").join(APP);
+        let top = std::env::temp_dir().join("it's a test");
+        let (dir, file) = (top.join(APP), top.join("BarDeck-win-x64.exe"));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("bardeck.exe"), "x").unwrap();
-        to_the_bin(&dir, u32::MAX - 3).unwrap();
+        std::fs::write(&file, "x").unwrap();
+        std::fs::write(top.join("other.txt"), "x").unwrap();
+        // Stands for the program that is still running.
+        let mut running = Command::new("ping.exe").args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+        for what in [&dir, &file] {
+            to_the_bin(what, running.id()).unwrap();
+        }
+        std::thread::sleep(Duration::from_secs(5));
+        let waited = dir.exists() && file.exists();
+        running.kill().unwrap();
+        running.wait().unwrap();
         let end = std::time::Instant::now() + Duration::from_secs(20);
-        while dir.exists() && std::time::Instant::now() < end {
+        while (dir.exists() || file.exists()) && std::time::Instant::now() < end {
             std::thread::sleep(Duration::from_millis(200));
         }
-        assert!(!dir.exists());
-        std::fs::remove_dir(dir.parent().unwrap()).unwrap();
+        assert!(waited, "gone while the program was running");
+        assert!(!dir.exists() && !file.exists());
+        assert!(top.join("other.txt").exists());
+        std::fs::remove_dir_all(&top).unwrap();
     }
     #[test]
     fn only_a_task_that_starts_this_file_is_ours() {
