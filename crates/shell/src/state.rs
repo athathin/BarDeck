@@ -173,12 +173,13 @@ pub enum Page {
     Phone,
     Deck,
     Privacy,
-    About,
+    System,
+    Support,
 }
 impl Page {
-    pub const ALL: [Page; 15] = [
+    /// Its own ones first, then those every Deck app has, in the same order everywhere.
+    pub const ALL: [Page; 16] = [
         Page::General,
-        Page::Look,
         Page::Bar,
         Page::Home,
         Page::Search,
@@ -191,7 +192,9 @@ impl Page {
         Page::Phone,
         Page::Deck,
         Page::Privacy,
-        Page::About,
+        Page::Look,
+        Page::System,
+        Page::Support,
     ];
 }
 
@@ -378,6 +381,10 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Autostart(bool),
+    /// A shortcut to BarDeck, there or not.
+    Shortcut(crate::install::Link, bool),
+    /// Take BarDeck off this PC. Whoever does it asks first.
+    Remove,
     Claude(Claude),
     ColorPicker,
     Colour(bardeck_core::color::Color),
@@ -820,6 +827,10 @@ pub struct State {
     pub monitor: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// The page of the settings seen last: that is where they open.
+    pub page: Page,
+    /// On the desktop, and in the Start menu.
+    pub links: [bool; 2],
 }
 
 impl State {
@@ -935,6 +946,8 @@ impl State {
             monitor: 0,
             claude_ready: false,
             autostart: false,
+            page: Page::General,
+            links: [false; 2],
         }
     }
     pub fn today(&self) -> Date {

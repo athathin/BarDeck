@@ -370,7 +370,7 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Bar => {
             let mut v = vec![
-                i(g::SETTINGS, "Settings", Act::Open(What::Settings(Page::General))),
+                i(g::SETTINGS, "Settings", Act::Open(What::Settings(st.page))),
                 i(g::APPS, "What is on the bar", Act::Open(What::Settings(Page::Bar))),
                 None,
                 i(g::SPEED, "Task Manager", Act::Url("taskmgr.exe".into())),
@@ -437,7 +437,7 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
         Menu::Start => {
             // The rest of what the menu of the bar has is among the tools of Windows.
             let own = [
-                i(g::SETTINGS, "BarDeck settings", Act::Open(What::Settings(Page::General))),
+                i(g::SETTINGS, "BarDeck settings", Act::Open(What::Settings(st.page))),
                 i(g::APPS, "What is on the bar", Act::Open(What::Settings(Page::Bar))),
                 i(g::RESTART, "Restart Explorer", Act::RestartExplorer),
                 i(g::CLOSE, "Quit BarDeck", Act::Quit),

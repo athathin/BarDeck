@@ -240,7 +240,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Menu(Menu::Native(w)) => native::size(st, sh, ctx, *w),
         What::Menu(m) => menu::size(st, sh, m),
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
-        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
+        What::Settings(_) => (settings::WINDOW.0.min(ctx.w), settings::WINDOW.1.min(ctx.h)),
         What::Welcome(_) => welcome::SIZE,
     }
 }
@@ -260,6 +260,8 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Island(_) => (h / 2.0).min(10.0),
         What::Menu(_) | What::Gadget(_) | What::Carried(_) => 10.0,
         What::Tip(_) => 6.0,
+        // It fills its window, and Windows rounds that.
+        What::Settings(_) => 0.0,
         _ => 12.0,
     }
 }

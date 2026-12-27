@@ -83,6 +83,18 @@ impl App {
                 }
             }
             Act::Close => self.close(true),
+            Act::Shortcut(l, on) => {
+                if let Err(e) = crate::install::link(l, on) {
+                    self.say("The shortcut stays as it is", &e.message());
+                }
+                self.st.links = crate::install::Link::ALL.map(crate::install::linked);
+                self.dirty |= topic::VIEW;
+            }
+            Act::Remove => {
+                if let Err(e) = crate::install::remove() {
+                    self.say("That did not work", &e.message());
+                }
+            }
 
             Act::App(id) => self.app(&id),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),

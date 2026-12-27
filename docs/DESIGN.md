@@ -38,6 +38,16 @@ resized. Neither window ever takes part in Alt+Tab, Win+Tab or â€œshow desktopâ€
 Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`), and above them the frame of the selected one, which a frame of
 the page could not be. A menu over them gets a window of its own for as long as it is open (`Front` in `shell/overlay.rs`).
 
+## The window of the settings
+
+The settings are a window with a frame, like that of any program, and not a panel: they stay while the user is elsewhere. In
+the code it is one more `Overlay`, the last of `App::screens`, with `framed` set: one window that both shows and listens, whose
+page is as large as its inside. So input, focus and screen readers need nothing of their own. `App::bars()` are the screens
+without it; whatever is about the bar, its strip or its place on the desktop goes through that. For everything that asks which
+window was in front (pasting, typing, zones) the settings count as the window of another program.
+
+While a frame is dragged Windows reads the messages itself. `app::meanwhile` lets the bar go on in between.
+
 ## Glass
 
 A `Glass` is a backdrop, a tint, a rim, a shadow and content. All of them are tied by expressions to **five numbers in one property

@@ -44,6 +44,11 @@ pub fn data_dir() -> PathBuf {
     base.join(bardeck_core::APP)
 }
 
+/// The desktop's folder, which may be in OneDrive.
+pub fn desktop() -> Option<std::path::PathBuf> {
+    use windows::Win32::UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None) }.ok().map(|p| take(p).into())
+}
 /// Where Windows keeps screenshots.
 pub fn screenshots() -> windows::core::Result<PathBuf> {
     use windows::Win32::UI::Shell::{FOLDERID_Screenshots, SHGetKnownFolderPath, KF_FLAG_CREATE};

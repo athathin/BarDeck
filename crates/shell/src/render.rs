@@ -254,7 +254,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.selected = 0;
             What::Start
         }
-        "about" => What::Settings(Page::About),
+        "about" => What::Settings(Page::System),
         "switcher" => What::Switcher,
         "windows" => What::Windows("Notes".into()),
         "carried" => What::Carried(61),

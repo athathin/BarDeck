@@ -132,7 +132,7 @@ impl App {
     /// The keyboard must not stay with nobody on a desktop one has just come to.
     pub fn arrive(&mut self) {
         self.windows();
-        let ours = self.screens.iter().any(|s| s.input == wins::foreground());
+        let ours = self.ours(wins::foreground());
         if ours && self.shown.panel.is_none() {
             if let Some(w) = self.st.wins.iter().find(|w| !w.minimized) {
                 wins::activate(w.hwnd);

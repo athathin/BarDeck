@@ -33,6 +33,9 @@ pub enum Ev {
     Key(u16),
     Char(char),
     Active(isize, bool),
+    /// The window with a frame was closed by its cross, or moved or sized.
+    Close(isize),
+    Sized(isize),
     /// The shell hook: code and window.
     Shell(u32, isize),
     Clipboard,
@@ -70,6 +73,8 @@ thread_local! {
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
+    /// Windows itself reads the messages while a frame is dragged or its menu is open.
+    static HELD: Cell<bool> = const { Cell::new(false) };
 }
 
 pub const WAKE: u32 = WM_APP + 1;
@@ -220,6 +225,103 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
     }
 }
 
+/// The least size of its inside, in units of the interface at normal size.
+pub const LEAST: (f32, f32) = (720.0, 560.0);
+const BEAT: usize = 2;
+
+/// A window with a frame, as any program has. Everything inside it works as on the bar.
+unsafe extern "system" fn frame_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        let hold = |on: bool| {
+            HELD.set(on);
+            if on {
+                SetTimer(Some(h), BEAT, 15, None);
+            } else {
+                let _ = KillTimer(Some(h), BEAT);
+            }
+        };
+        match m {
+            WM_CLOSE => push(Ev::Close(id(h))),
+            WM_SIZE | WM_MOVE => {
+                push(Ev::Sized(id(h)));
+                if HELD.get() {
+                    crate::app::meanwhile();
+                }
+            }
+            // The bar goes on living, and the page follows the frame.
+            WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => hold(true),
+            WM_EXITSIZEMOVE | WM_EXITMENULOOP => hold(false),
+            WM_TIMER if w.0 == BEAT => crate::app::meanwhile(),
+            WM_GETMINMAXINFO => {
+                let i = &mut *(l.0 as *mut MINMAXINFO);
+                let (w, h) = outside(LEAST, dpi(h));
+                i.ptMinTrackSize = POINT { x: w, y: h };
+            }
+            WM_DPICHANGED => {
+                let r = &*(l.0 as *const RECT);
+                let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                push(Ev::Sized(id(h)));
+            }
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_SETCURSOR if l.0 as u32 & 0xffff != HTCLIENT => return DefWindowProcW(h, m, w, l),
+            WM_MOUSEACTIVATE | WM_SYSCOMMAND => return DefWindowProcW(h, m, w, l),
+            WM_SYSKEYDOWN if w.0 != VK_F10.0 as usize => return DefWindowProcW(h, m, w, l),
+            _ => return proc(h, m, w, l),
+        }
+        LRESULT(0)
+    }
+}
+fn dpi(h: HWND) -> u32 {
+    unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(h) }.max(96)
+}
+/// The whole window around an inside of this size.
+fn outside(inside: (f32, f32), dpi: u32) -> (i32, i32) {
+    let k = dpi as f32 / 96.0;
+    let mut r = RECT { left: 0, top: 0, right: (inside.0 * k) as i32, bottom: (inside.1 * k) as i32 };
+    let _ = unsafe { windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi(&mut r, WS_OVERLAPPEDWINDOW, false, WS_EX_APPWINDOW, dpi) };
+    (r.right - r.left, r.bottom - r.top)
+}
+/// A window with a frame in the middle of a part of the desktop (`left, top, width, height`), not shown yet.
+pub fn framed(title: &str, inside: (f32, f32), room: (i32, i32, i32, i32), scale: f32) -> Result<isize> {
+    unsafe {
+        let hi = GetModuleHandleW(None)?;
+        let (w, h) = outside(inside, (scale * 96.0) as u32);
+        let (w, h) = (w.min(room.2), h.min(room.3));
+        let (x, y) = (room.0 + (room.2 - w) / 2, room.1 + (room.3 - h) / 2);
+        let win = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP, FRAME, &HSTRING::from(title), WS_OVERLAPPEDWINDOW, x, y, w, h, None, None, Some(hi.into()), None)?;
+        Ok(id(win))
+    }
+}
+/// The title bar in the colours of the page (`0xrrggbb`).
+pub fn dress(h: isize, dark: bool, colour: u32) {
+    use windows::Win32::Graphics::Dwm::*;
+    let (dark, colour) = (BOOL(dark as i32), COLORREF((colour & 0xff) << 16 | colour & 0xff00 | colour >> 16 & 0xff));
+    unsafe {
+        let _ = DwmSetWindowAttribute(hwnd(h), DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
+        let _ = DwmSetWindowAttribute(hwnd(h), DWMWA_CAPTION_COLOR, &colour as *const _ as _, 4);
+    }
+}
+/// Its inside on the desktop (`left, top, width, height`) and its scale; `None` while it is minimised.
+pub fn inside(h: isize) -> Option<(i32, i32, i32, i32, f32)> {
+    unsafe {
+        let (mut r, mut p) = (RECT::default(), POINT::default());
+        GetClientRect(hwnd(h), &mut r).ok()?;
+        let _ = ClientToScreen(hwnd(h), &mut p);
+        (r.right > 0 && r.bottom > 0 && !IsIconic(hwnd(h)).as_bool()).then(|| (p.x, p.y, r.right, r.bottom, dpi(hwnd(h)) as f32 / 96.0))
+    }
+}
+/// Bring it up, from wherever it is.
+pub fn present(h: isize, take: bool) {
+    unsafe {
+        let how = if IsIconic(hwnd(h)).as_bool() { SW_RESTORE } else { SW_SHOW };
+        let _ = ShowWindow(hwnd(h), if take { how } else { SW_SHOWNOACTIVATE });
+    }
+    if take {
+        focus(h);
+    }
+}
+
+const FRAME: PCWSTR = w!("BarDeckWindow");
 pub const CLASS: PCWSTR = w!("BarDeckShell");
 const HOST: PCWSTR = w!("BarDeckShellHost");
 const DESK: PCWSTR = w!("BarDeckDesk");
@@ -241,8 +343,10 @@ pub fn register() -> Result<()> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
         IDS.set([RegisterWindowMessageW(w!("SHELLHOOK")), RegisterWindowMessageW(w!("TaskbarCreated")), call_message()]);
-        for (name, proc) in [(CLASS, proc as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (HOST, proc), (DESK, low_proc)] {
-            let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: name, hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
+        for (name, proc) in [(CLASS, proc as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (HOST, proc), (DESK, low_proc), (FRAME, frame_proc)] {
+            // The first icon of the program; Windows picks the sizes.
+            let icon = if name == FRAME { LoadIconW(Some(hi.into()), PCWSTR(1 as _)).unwrap_or_default() } else { HICON::default() };
+            let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: name, hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: icon, ..Default::default() };
             if RegisterClassW(&wc) == 0 {
                 return Err(Error::from_thread());
             }

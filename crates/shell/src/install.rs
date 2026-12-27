@@ -119,6 +119,42 @@ pub fn refresh() {
     let _ = util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, "EstimatedSize", size);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    Desktop,
+    Start,
+}
+impl Link {
+    pub const ALL: [Link; 2] = [Link::Desktop, Link::Start];
+    fn file(self) -> PathBuf {
+        match self {
+            Link::Desktop => util::desktop().unwrap_or_else(|| folder("USERPROFILE", "Desktop")).join("BarDeck.lnk"),
+            Link::Start => shortcut(),
+        }
+    }
+}
+/// Is it there, and does it start this very program?
+pub fn linked(l: Link) -> bool {
+    apps::link_target(&l.file().to_string_lossy()).is_some_and(|t| t.to_lowercase() == exe().to_string_lossy().to_lowercase())
+}
+pub fn link(l: Link, on: bool) -> Done {
+    if on {
+        apps::write_link(&l.file(), &exe().to_string_lossy(), "", "A shell for Windows 11")
+    } else if linked(l) {
+        std::fs::remove_file(l.file()).map_err(wrong)
+    } else {
+        Ok(())
+    }
+}
+
+/// AppDeck beside this app's folder takes it off the PC completely; without it we do it ourselves. Both ask first.
+pub fn remove() -> Done {
+    let me = exe();
+    let hub = me.parent().and_then(Path::parent).map(|p| p.join(r"AppDeck\AppDeck.exe")).filter(|p| p.exists());
+    let run = |file: &Path, args: &[&str]| Command::new(file).args(args).spawn().map(drop);
+    hub.map_or(Err(std::io::ErrorKind::NotFound.into()), |h| run(&h, &["--uninstall", APP])).or_else(|_| run(&me, &["--uninstall"])).map_err(wrong)
+}
+
 /// Undo what lies outside our folders, without a question: for `uninstall`, and for a program that removes BarDeck itself.
 pub fn clean_up() -> Done {
     let claude = claude_undo();

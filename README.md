@@ -124,7 +124,7 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 
 ## Updates
 
-BarDeck keeps itself up to date from this page's releases (**Settings › About**, on by default): shortly after it starts, and once a day, it fetches the latest release and puts it in place while you are away from the PC for a moment, never during a game, a film, a call or a recording. A new version that fails to start is swapped back for the one before. After an update the pill says so, and a click shows what is new. With the switch off, GitHub is never asked. [Report a bug, request a feature, or share a thought](https://github.com/athathin/BarDeck/issues/new/choose).
+BarDeck keeps itself up to date from this page's releases (**Settings › System**, on by default): shortly after it starts, and once a day, it fetches the latest release and puts it in place while you are away from the PC for a moment, never during a game, a film, a call or a recording. A new version that fails to start is swapped back for the one before. After an update the pill says so, and a click shows what is new. With the switch off, GitHub is never asked. [Report a bug, request a feature, or share a thought](https://github.com/athathin/BarDeck/issues/new/choose).
 
 ## Build from source
 

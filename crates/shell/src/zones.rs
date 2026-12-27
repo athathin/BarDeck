@@ -12,7 +12,7 @@ impl App {
     pub fn open_snap(&mut self) {
         self.windows();
         let front = wins::foreground();
-        let front = if self.screens.iter().any(|s| s.input == front) { self.before() } else { front };
+        let front = if self.ours(front) { self.before() } else { front };
         // A dialog goes with its program, and the desktop goes nowhere.
         let owner = wins::root_owner(front);
         let window = [front, owner].into_iter().find(|h| *h != 0 && self.st.wins.iter().any(|w| w.hwnd == *h)).unwrap_or(0);

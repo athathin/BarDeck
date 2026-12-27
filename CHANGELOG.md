@@ -1,7 +1,13 @@
 # Changelog
 
 What changed in each version of BarDeck. The newest version is always on the
-[releases page](https://github.com/athathin/BarDeck/releases/latest), and BarDeck installs it by itself (Settings › About).
+[releases page](https://github.com/athathin/BarDeck/releases/latest), and BarDeck installs it by itself (Settings › System).
+
+## 0.1.2 (27 Dec 2026)
+
+Changed:
+- The settings are a window of their own, like those of the other Deck apps: with a title bar and a button on the bar, to move, size and minimise. It stays open while you click elsewhere or open Start, a second request brings it up again, and it opens on the page you saw last.
+- The list of pages looks like that of the other Deck apps, and its last pages are the same everywhere: Appearance, System (updates, shortcuts on the desktop and in the Start menu, Quit, Uninstall) and Support (donate, GitHub page, report a problem).
 
 ## 0.1.1 (27 Dec 2026)
 

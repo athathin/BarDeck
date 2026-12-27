@@ -99,7 +99,7 @@ impl App {
     fn at_the_edge(&mut self, n: usize) {
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
-        if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
+        if self.screens[n].framed || self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
             return;
         }
         let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
@@ -215,7 +215,7 @@ impl App {
             let (x, y) = s.point(x - s.m.x, y - s.m.y);
             s.hit(&self.st, x, y).is_some()
         };
-        let back = c.home.contains(x as f32, y as f32) || self.screens.iter().any(glass);
+        let back = c.home.contains(x as f32, y as f32) || self.bars().any(glass);
         c.to = if back { None } else { wins::landing(c.win, x, y) };
         self.shown.cargo = Some(c);
         if self.dirty == 0 {
@@ -831,7 +831,7 @@ impl App {
 
     /// The field that has the caret when nothing else does.
     fn home_field(&self) -> Option<Field> {
-        match self.panel()? {
+        match &self.typed_panel()?.what {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             What::Emoji if self.st.emoji.group == GIFS && bardeck_core::gif::key(&self.st.cfg.general.gif_key).is_none() => Some(Field::GifKey),
@@ -946,11 +946,11 @@ impl App {
         let k = VIRTUAL_KEY(k);
         self.key_used = false;
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
-        if self.shown.panel.is_none() && self.shown.menu.is_none() {
+        if self.typed_panel().is_none() && self.shown.menu.is_none() {
             return;
         }
         let menu = self.shown.menu.is_some();
-        if self.on_bar && !menu && self.shown.panel.is_none() {
+        if self.on_bar && !menu && self.typed_panel().is_none() {
             match k {
                 VK_ESCAPE => return self.leave_bar(true),
                 VK_LEFT | VK_UP => return self.step(-1),
@@ -990,7 +990,10 @@ impl App {
                         self.forget_password();
                         self.dirty |= topic::VIEW;
                     }
-                    _ => self.close(true),
+                    _ => match self.typed_panel() {
+                        Some(Panel { what: What::Settings(_), monitor, .. }) => self.close_settings(*monitor),
+                        _ => self.close(true),
+                    },
                 }
                 return;
             }
@@ -1046,13 +1049,13 @@ impl App {
     }
     /// An action started from the keyboard happens on the open panel.
     pub fn keyboard(&self) -> At {
-        let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
+        let monitor = self.typed_panel().map_or(self.st.monitor, |p| p.monitor);
         let r = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.island(Island::Pill)).unwrap_or_default();
         At { monitor, slot: Slot::Pop, from: r, x: r.cx(), y: r.y }
     }
     /// The surface that has the keyboard.
     pub fn front(&self) -> Option<(usize, Slot)> {
-        let Some(p) = self.shown.sub.as_ref().or(self.shown.menu.as_ref()).or(self.shown.panel.as_ref()) else { return self.bar_front() };
+        let Some(p) = self.shown.sub.as_ref().or(self.shown.menu.as_ref()).or(self.typed_panel()) else { return self.bar_front() };
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
         // One that is closing may still be there.
         let sub = self.shown.sub.is_some();

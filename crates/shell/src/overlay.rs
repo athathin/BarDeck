@@ -70,7 +70,7 @@ pub fn belongs_to(w: &What) -> Option<Island> {
     }
 }
 pub fn in_the_middle(w: &What) -> bool {
-    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
+    matches!(w, What::Welcome(_) | What::Switcher)
 }
 
 /// How much of the bar a screen shows.
@@ -124,6 +124,8 @@ impl Side {
 #[derive(Default, Clone)]
 pub struct Shown {
     pub panel: Option<Panel>,
+    /// The settings, in a window of their own: `monitor` is that window. It stays while panels come and go.
+    pub window: Option<Panel>,
     pub menu: Option<Panel>,
     /// A second menu beside a line of the first, which stays.
     pub sub: Option<Panel>,
@@ -133,6 +135,14 @@ pub struct Shown {
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
     pub cargo: Option<Cargo>,
+}
+
+impl Shown {
+    /// What the keyboard is for. `front`: the window of the settings has it. `soft`: the panel came by pointing and does not take it.
+    pub fn typed_in(&self, front: bool, soft: bool) -> Option<&Panel> {
+        let window = self.window.as_ref().filter(|_| front);
+        window.filter(|_| soft).or(self.panel.as_ref()).or(window)
+    }
 }
 
 /// The layers of a screen, from the top.
@@ -176,6 +186,11 @@ impl Drop for Front {
     }
 }
 
+/// As large as the window can become without being made anew: what is outside of a surface is cut off.
+fn largest() -> (f32, f32) {
+    bardeck_platform::util::monitors().iter().fold((1920.0, 1080.0), |a, m| (a.0.max(m.w as f32 + 32.0), a.1.max(m.h as f32 + 32.0)))
+}
+
 /// Take it from wherever it is.
 fn take_out(v: &ContainerVisual) -> Result<()> {
     match v.Parent() {
@@ -190,6 +205,8 @@ pub struct Overlay {
     pub ctx: Ctx,
     pub show: isize,
     pub input: isize,
+    /// Not a screen but the window of the settings: the page fills it, and there is no bar.
+    pub framed: bool,
     gfx: Rc<Gfx>,
     _target: DesktopWindowTarget,
     /// The islands, and what opens above them.
@@ -241,10 +258,73 @@ pub struct Overlay {
 impl Overlay {
     pub fn new(gfx: &Rc<Gfx>, st: &State, m: &Monitor) -> Result<Overlay> {
         let (show, input) = win::pair(m.x, m.y, m.w, m.h)?;
-        Self::inside(gfx, st, m, show, input).inspect_err(|_| {
+        let o = Self::inside(gfx, st, m, show, input).inspect_err(|_| {
             win::destroy(input);
             win::destroy(show);
-        })
+        })?;
+        win::visible(show, true);
+        win::visible(input, true);
+        Ok(o)
+    }
+    /// The window of the settings, in the middle of a screen. It is shown once there is something in it.
+    pub fn window(gfx: &Rc<Gfx>, st: &State, on: &Monitor, title: &str) -> Result<Overlay> {
+        let k = st.cfg.general.size.factor();
+        let (w, h) = views::settings::WINDOW;
+        let room = bardeck_platform::taskbar::work_area(on.id).map_or((on.x, on.y, on.w, on.h), |r| (r.left, r.top, r.right - r.left, r.bottom - r.top));
+        let win = win::framed(title, (w * k, h * k), room, on.scale)?;
+        let m = Monitor { id: win, primary: false, ..on.clone() };
+        let mut o = Self::inside(gfx, st, &m, win, win).inspect_err(|_| win::destroy(win))?;
+        (o.framed, o.side) = (true, Side::Panel);
+        o.fit(st);
+        Ok(o)
+    }
+    /// The window was moved or sized. Returns whether everything in it has another scale now.
+    pub fn fit(&mut self, st: &State) -> bool {
+        let Some((x, y, w, h, scale)) = win::inside(self.input) else { return false };
+        (self.m.x, self.m.y, self.m.w, self.m.h, self.m.scale) = (x, y, w, h, scale);
+        let was = std::mem::replace(&mut self.scale, scale * st.cfg.general.size.factor());
+        (self.ctx.w, self.ctx.h) = (w as f32 / self.scale, h as f32 / self.scale);
+        was != self.scale
+    }
+    /// The page of the settings, as large as the window, and a tip above it.
+    fn refresh_window(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
+        let Some(p) = &shown.window else { return Ok(()) };
+        let sh = self.gfx.shared.clone();
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let size = largest();
+        let all = rect(0.0, 0.0, self.ctx.w, self.ctx.h);
+        match &mut self.sheet {
+            Some(s) => s.update(&cx, &p.what, all, dirty, None)?,
+            None => {
+                let s = Surface::new(&cx, &self.style, size, &p.what, all, (0.0, 0.0))?;
+                self.panels.Children()?.InsertAtTop(&s.glass.root)?;
+                s.glass.show()?;
+                self.sheet = Some(s);
+            }
+        }
+        match (&mut self.tip, shown.tip.as_ref().filter(|t| t.monitor == self.m.id)) {
+            (slot, Some(t)) => {
+                let s = views::size(st, &sh, cx.ctx, &t.what);
+                let y = if t.from.y > s.1 + 12.0 { t.from.y - s.1 - 8.0 } else { t.from.bottom() + 8.0 };
+                let r = rect((t.from.cx() - s.0 / 2.0).clamp(6.0, (cx.ctx.w - s.0 - 6.0).max(6.0)), y, s.0, s.1);
+                match slot {
+                    Some(old) => old.update(&cx, &t.what, r, dirty, None)?,
+                    None => {
+                        let s = Surface::new(&cx, &self.style, size, &t.what, r, (0.5, 1.0))?;
+                        self.panels.Children()?.InsertAtTop(&s.glass.root)?;
+                        s.glass.show()?;
+                        *slot = Some(s);
+                    }
+                }
+            }
+            (slot, None) => {
+                if let Some(s) = slot.take() {
+                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    self.leaving.push((s, None));
+                }
+            }
+        }
+        Ok(())
     }
     fn inside(gfx: &Rc<Gfx>, st: &State, m: &Monitor, show: isize, input: isize) -> Result<Overlay> {
         let scale = m.scale * st.cfg.general.size.factor();
@@ -265,6 +345,7 @@ impl Overlay {
             scale,
             show,
             input,
+            framed: false,
             gfx: gfx.clone(),
             _target: target,
             bars,
@@ -300,8 +381,6 @@ impl Overlay {
             kept_off: false,
             hide_at: None,
         };
-        win::visible(show, true);
-        win::visible(input, true);
         Ok(o)
     }
     fn shadow(st: &State) -> f32 {
@@ -380,6 +459,9 @@ impl Overlay {
 
     /// Bring everything on this screen in line with the state.
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
+        if self.framed {
+            return self.refresh_window(st, motion, shown, dirty);
+        }
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (mut panel, menu, sub, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.sub), mine(&shown.picker).or_else(|| mine(&shown.tip)));
@@ -1037,6 +1119,9 @@ impl Drop for Overlay {
         self.thumbs.clear();
         self.strip = None;
         crate::uia::forget(self.input);
+        if self.framed {
+            return win::destroy(self.input);
+        }
         crate::drop::refuse(self.input);
         win::destroy(self.input);
         win::destroy(self.show);
@@ -1069,6 +1154,21 @@ fn plan_thumbs(list: &[(isize, Rect)], shown: bool, pending_at: Option<Instant>,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keyboard_is_for_the_panel_or_the_window_of_the_settings() {
+        let some = |w| Some(Panel { what: w, monitor: 1, from: Rect::default(), over: None });
+        let both = Shown { panel: some(What::Start), window: some(What::Settings(Page::Bar)), ..Default::default() };
+        let what = |s: &Shown, front, soft| s.typed_in(front, soft).map(|p| p.what.clone());
+        // A panel opened over the settings has it; one that only came by pointing does not take it away.
+        assert_eq!(what(&both, true, false), Some(What::Start));
+        assert_eq!(what(&both, true, true), Some(What::Settings(Page::Bar)));
+        assert_eq!(what(&both, false, true), Some(What::Start));
+        // Settings behind other windows are not typed in.
+        let window = Shown { panel: None, ..both };
+        assert_eq!(what(&window, true, false), Some(What::Settings(Page::Bar)));
+        assert_eq!(what(&window, false, false), None);
+    }
     #[test]
     fn refreshes_do_not_starve_pending_window_previews() {
         let t0 = Instant::now();

@@ -463,7 +463,8 @@ pub fn recent(max: usize) -> Vec<(String, String)> {
     }
     out
 }
-fn link_target(lnk: &str) -> Option<String> {
+/// The program a shortcut starts.
+pub fn link_target(lnk: &str) -> Option<String> {
     unsafe {
         let i: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(lnk), None).ok()?;
         Some(prop(&i, &PKEY_Link_TargetParsingPath)).filter(|t| !t.is_empty())
@@ -581,6 +582,17 @@ pub fn watch(post: Post<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_shortcut_tells_what_it_starts() {
+        unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED).unwrap() };
+        let at = std::env::temp_dir().join(format!("bardeck-link-{}.lnk", std::process::id()));
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(link_target(&at.to_string_lossy()), None);
+        write_link(&at, &exe.to_string_lossy(), "", "test").unwrap();
+        let back = link_target(&at.to_string_lossy());
+        std::fs::remove_file(&at).unwrap();
+        assert_eq!(back.unwrap().to_lowercase(), exe.to_string_lossy().to_lowercase());
+    }
     #[test]
     fn a_shortcut_with_arguments_does_not_own_the_program() {
         let a = |n: &str, t: &str| App { id: n.into(), name: n.into(), target: t.into(), ..Default::default() };

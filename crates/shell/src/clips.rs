@@ -295,7 +295,7 @@ impl App {
         let input = self.screen(p.monitor).map(|s| s.input);
         let front = wins::foreground();
         match input {
-            Some(h) if front == self.before() || self.screens.iter().any(|s| s.input == front) => win::focus(h),
+            Some(h) if front == self.before() || self.ours(front) => win::focus(h),
             _ => self.close(false),
         }
     }

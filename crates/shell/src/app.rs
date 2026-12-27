@@ -25,9 +25,10 @@ use bardeck_motion::{Motion, Speed, Style};
 use bardeck_platform as os;
 use bardeck_platform::{audio, cast, keys, language, media, net, notify, power, taskbar, tray, util, wins};
 use os::stats::{By, Wanted};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
@@ -239,6 +240,8 @@ pub struct App {
     pub key_used: bool,
     /// The panel was opened by pointing, so it leaves with the pointer and never takes the keyboard.
     pub soft: bool,
+    /// The window of the settings has the keyboard.
+    pub in_window: bool,
     /// Whose keyboard it was before a panel took it.
     /// The Start of Windows opened over this window, then.
     instead: Option<(isize, Instant)>,
@@ -394,6 +397,7 @@ impl App {
             focus: None,
             focus_name: String::new(),
             soft: false,
+            in_window: false,
             before: 0,
             instead: None,
             closed: None,
@@ -496,47 +500,21 @@ impl App {
         self.timers.iter().any(|x| x.0 == t)
     }
 
-    pub fn main_loop(&mut self) {
-        while !self.quit {
-            let next = self.settle();
-            // The compositor sends what was changed from inside `GetMessageW`. Waiting in any
-            // other way, however similar, leaves its changes lying around until something else happens.
-            unsafe {
-                let mut m = MSG::default();
-                let due = next.is_some_and(|t| t <= Instant::now());
-                if !due {
-                    let ms = next.map_or(60_000, |t| t.saturating_duration_since(Instant::now()).as_millis().min(60_000) as u32 + 1);
-                    SetTimer(Some(util::hwnd(self.host)), 1, ms, None);
-                    if !GetMessageW(&mut m, None, 0, 0).as_bool() {
-                        self.quit = true;
-                    }
-                    // Without this the key that wakes us up types nothing.
-                    let _ = TranslateMessage(&m);
-                    DispatchMessageW(&m);
-                }
-                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
-                    if m.message == WM_QUIT {
-                        self.quit = true;
-                    }
-                    let _ = TranslateMessage(&m);
-                    DispatchMessageW(&m);
-                }
-            }
-            while let Some(e) = win::next() {
-                self.event(e);
-            }
-            self.link.awake();
-            while let Ok(m) = self.rx.try_recv() {
-                self.message(m);
-            }
-            let now = Instant::now();
-            let due: Vec<Tick> = self.timers.iter().filter(|t| t.1 <= now).map(|t| t.0).collect();
-            for t in due {
-                self.cancel(t);
-                self.tick(t);
-            }
+    /// Deal with everything that has happened.
+    fn round(&mut self) {
+        while let Some(e) = win::next() {
+            self.event(e);
         }
-        self.leave();
+        self.link.awake();
+        while let Ok(m) = self.rx.try_recv() {
+            self.message(m);
+        }
+        let now = Instant::now();
+        let due: Vec<Tick> = self.timers.iter().filter(|t| t.1 <= now).map(|t| t.0).collect();
+        for t in due {
+            self.cancel(t);
+            self.tick(t);
+        }
     }
 
     /// Repaint what changed and find out when something happens next.
@@ -739,7 +717,7 @@ impl App {
             }
             Tick::Passing => {
                 if let Some(p) = self.passing.take() {
-                    let ours = self.screens.iter().any(|s| s.input == p.holder);
+                    let ours = self.ours(p.holder);
                     if ours && wins::foreground() == p.holder && self.shown.panel.is_none() && wins::exists(p.before) {
                         wins::activate(p.before);
                     }
@@ -831,7 +809,7 @@ impl App {
             Tick::Limits => {
                 let wanted = self.st.cfg.wants_limits();
                 // The settings list the accounts.
-                if wanted || self.panel() == Some(&What::Settings(Page::Ai)) {
+                if wanted || self.settings() == Some(Page::Ai) {
                     jobs::limits(&self.link, &self.st.cfg.ai);
                 }
                 if wanted {
@@ -865,7 +843,7 @@ impl App {
             }
             Tick::TrayClick => {
                 self.tray_click = None;
-                let ours = self.screens.iter().any(|s| s.input == wins::foreground());
+                let ours = self.ours(wins::foreground());
                 if !ours && !self.soft && self.tray_menu.is_none() && self.panel().is_some_and(|p| matches!(p, What::Quick(_))) {
                     self.close(false);
                 }
@@ -878,8 +856,20 @@ impl App {
 
     fn event(&mut self, e: Ev) {
         match e {
+            Ev::Close(h) => self.close_settings(h),
+            Ev::Sized(h) => self.fit_window(h),
+            Ev::Active(h, on) if self.window() == Some(h) => {
+                self.in_window = on;
+                self.shown.tip = None;
+                if !on && (self.shown.panel.is_none() || self.soft) {
+                    // What was typed counts, as when a panel closes.
+                    self.set_field(None);
+                    self.show_focus(None);
+                }
+                self.dirty |= topic::VIEW;
+            }
             Ev::Active(h, on) => {
-                if !self.screens.iter().any(|s| s.input == h) {
+                if !self.ours(h) {
                     return;
                 }
                 self.active = on;
@@ -977,7 +967,7 @@ impl App {
                 self.keep_timer();
             }
             Ev::Call(Call::Quit) => self.quit(),
-            Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
+            Ev::Call(Call::Show) => self.open(What::Settings(self.st.page), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Drag(h, at) => self.dragged(h, at),
             Ev::Ask(h, n, a) => self.asked(h, n, a),
@@ -1016,7 +1006,7 @@ impl App {
             self.activated();
             // Who takes a picture of the screen darkens all of it, us too.
             let covered = os::grab::open() || wins::snipping(wins::foreground());
-            for s in self.screens.iter().filter(|_| !covered) {
+            for s in self.bars().filter(|_| !covered) {
                 // A tray app's own popup must be free to appear over Quick settings.
                 if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
                     s.raise();
@@ -1031,7 +1021,7 @@ impl App {
         let holder = wins::foreground();
         self.passing = Some(Passing { holder, before: self.before, known });
         // Started from the bar, the keyboard is with another program, where somebody may go on typing.
-        let ours = self.screens.iter().any(|s| s.input == holder);
+        let ours = self.ours(holder);
         self.later(Tick::Passing, if ours { 15_000 } else { 5000 });
         wins::let_forward();
     }
@@ -1082,7 +1072,7 @@ impl App {
     /// Another window came to the front.
     fn activated(&mut self) {
         let h = wins::root_owner(wins::foreground());
-        if self.screens.iter().any(|s| s.input == h) || h == 0 {
+        if self.ours(h) || h == 0 {
             return;
         }
         if self.st.active != h {
@@ -1472,14 +1462,17 @@ impl App {
         let use_wall = self.wallpaper_glass();
         for s in &mut self.screens {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
-            let _ = s.restyle(&self.st, self.motion, solid, wall);
+            let _ = s.restyle(&self.st, self.motion, solid || s.framed, wall);
+            if s.framed {
+                dress(s.input, &self.st);
+            }
         }
         self.restyle_desk();
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
-        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
-        let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
+        let v = if self.wallpaper_glass() { self.bars().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
+        let main = self.bars().next().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
         jobs::wallpaper(&self.link, main, v);
     }
 
@@ -1493,14 +1486,16 @@ impl App {
     }
     /// The strips are not reserved yet: they do not outlast the hiding of the taskbar, so that has to come first.
     fn build(&mut self) -> Result<()> {
+        let window = self.screens.pop_if(|s| s.framed);
         self.screens.clear();
-        for m in self.monitors() {
-            self.screens.push(Overlay::new(&self.gfx, &self.st, &m)?);
-        }
-        for s in &self.screens {
+        let made = self.monitors().iter().try_for_each(|m| Overlay::new(&self.gfx, &self.st, m).map(|s| self.screens.push(s)));
+        self.screens.extend(window);
+        made?;
+        for s in self.bars() {
             crate::drop::accept(s.input);
         }
-        self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
+        let main = self.bars().next().map_or(0, |s| s.m.id);
+        self.st.monitor = main;
         let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
         if crate::icons::SIZE.swap(px, Relaxed) != px {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
@@ -1519,7 +1514,7 @@ impl App {
         self.check_desk();
         let same = {
             let now = self.monitors();
-            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
+            now.len() == self.bars().count() && now.iter().zip(self.bars()).all(|(a, b)| *a == b.m)
         };
         if same {
             if self.gfx.recover() {
@@ -1541,7 +1536,12 @@ impl App {
     }
     pub fn start_over(&mut self) {
         self.end_overview();
-        (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
+        // The settings stay where they are, only their size may be another.
+        let window = self.shown.window.take();
+        (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown { window, ..Default::default() }, None, None, None, None);
+        for s in self.screens.iter_mut().filter(|s| s.framed) {
+            s.fit(&self.st);
+        }
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
         if self.build().is_ok() {
@@ -1575,7 +1575,7 @@ impl App {
         const PATIENCE: Duration = Duration::from_millis(1200);
         let Some((over, since)) = self.instead else { return };
         let front = wins::foreground();
-        let ours = self.screens.iter().any(|s| s.input == front);
+        let ours = self.ours(front);
         if since.elapsed() > PATIENCE || !(ours || front == 0 || front == over || wins::start_in_front()) {
             // Done, or the user has gone somewhere else.
             self.instead = None;
@@ -1660,7 +1660,7 @@ impl App {
         let c = &self.st.cfg;
         wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
-        for s in &mut self.screens {
+        for s in self.screens.iter_mut().filter(|s| !s.framed) {
             s.reserve(&self.st, on);
         }
     }
@@ -1758,7 +1758,7 @@ impl App {
     /// The window that is being typed in, also while one of ours has the keyboard for a moment.
     fn typed_in(&self) -> isize {
         let front = wins::foreground();
-        let ours = self.screens.iter().any(|s| s.input == front);
+        let ours = self.ours(front);
         if ours && wins::exists(self.before) {
             self.before
         } else {
@@ -1805,10 +1805,10 @@ impl App {
     fn speak(&mut self) {
         let Some(s) = self.speaking.take() else { return self.language() };
         let front = wins::foreground();
-        let ours = self.screens.iter().any(|x| x.input == front);
+        let ours = self.ours(front);
         let (step, wait) = match s.step {
             Step::Asked if language::of(s.to) != Some(s.id) && (ours || front == s.to) => {
-                let Some(me) = self.screens.first().map(|x| x.input) else { return };
+                let Some(me) = self.bars().next().map(|x| x.input) else { return };
                 win::focus(me);
                 language::here(s.id);
                 (Step::Lent, 15)
@@ -1828,17 +1828,17 @@ impl App {
     /// Step aside on screens where something covers everything. In games only the keys for Start and the switcher are kept, if wanted.
     pub fn look_around(&mut self) {
         self.language();
-        keys::INPUT.store(self.screens.first().map_or(0, |s| s.input), Relaxed);
+        keys::INPUT.store(self.bars().next().map_or(0, |s| s.input), Relaxed);
         let foreground = wins::foreground();
         // Start takes the keyboard from the game, which is what counts all the same.
-        let ours = self.game && self.shown.panel.is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground);
+        let ours = self.game && self.shown.panel.is_some() && self.before != 0 && self.ours(foreground);
         let front = if ours { self.before } else { foreground };
         let mut covered: Vec<isize> = vec![];
-        self.reached.clear();
-        for s in &self.screens {
+        let mut reached = vec![];
+        for s in self.bars() {
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
             if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
-                self.reached.push(s.m.id);
+                reached.push(s.m.id);
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
@@ -1846,6 +1846,7 @@ impl App {
                 covered.push(s.m.id);
             }
         }
+        self.reached = reached;
         let front_is_game = !covered.is_empty() && {
             let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
             let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
@@ -1861,7 +1862,7 @@ impl App {
             } else {
                 self.take_over();
             }
-            for s in &self.screens {
+            for s in self.bars() {
                 s.vanish(game);
             }
             self.dirty |= topic::CLOCK;
@@ -1882,6 +1883,9 @@ impl App {
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
         for n in 0..self.screens.len() {
+            if self.screens[n].framed {
+                continue;
+            }
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
             self.screens[n].keep_off(&self.st, full);
@@ -2004,11 +2008,100 @@ impl App {
     pub fn panel(&self) -> Option<&What> {
         self.shown.panel.as_ref().map(|p| &p.what)
     }
+    /// What the keyboard is for: a panel, or the settings in their window.
+    pub fn typed_panel(&self) -> Option<&Panel> {
+        self.shown.typed_in(self.in_window, self.soft)
+    }
+    /// The screens with a bar, without the window of the settings.
+    pub fn bars(&self) -> impl Iterator<Item = &Overlay> {
+        self.screens.iter().filter(|s| !s.framed)
+    }
+    /// Is this window part of the bar? That of the settings is one like those of other programs.
+    pub fn ours(&self, h: isize) -> bool {
+        self.bars().any(|s| s.input == h)
+    }
+    fn window(&self) -> Option<isize> {
+        self.shown.window.as_ref().map(|p| p.monitor)
+    }
+    /// The page of the settings, if they are open.
+    fn settings(&self) -> Option<Page> {
+        match self.shown.window.as_ref()?.what {
+            What::Settings(p) => Some(p),
+            _ => None,
+        }
+    }
+    /// The settings are a window like that of any other program: a second request only brings it up.
+    fn open_settings(&mut self, p: Page, monitor: Option<isize>) {
+        if self.shown.panel.is_some() {
+            self.close(false);
+        }
+        let what = What::Settings(p);
+        self.st.page = p;
+        // A page was asked for, and not what the search found.
+        self.st.drafts.insert(Field::Settings, TextBox::default());
+        self.set_field(None);
+        self.show_focus(None);
+        self.prepare(&what);
+        self.dirty |= topic::VIEW;
+        if let Some(w) = &mut self.shown.window {
+            w.what = what;
+            let h = w.monitor;
+            return win::present(h, !self.run.hands_off);
+        }
+        let on = monitor.filter(|m| self.bars().any(|s| s.m.id == *m)).unwrap_or_else(|| self.here());
+        let Some(on) = self.bars().find(|s| s.m.id == on).map(|s| s.m.clone()) else { return };
+        let title = format!("{} Settings", bardeck_core::APP);
+        let made = Overlay::window(&self.gfx, &self.st, &on, &title).and_then(|mut o| {
+            let (h, st) = (o.input, &self.st);
+            o.restyle(st, self.motion, true, None)?;
+            self.shown.window = Some(Panel { what, monitor: h, from: Rect::default(), over: None });
+            o.refresh(st, self.motion, &self.shown, topic::ALL)?;
+            dress(h, st);
+            Ok((h, o))
+        });
+        match made {
+            Ok((h, o)) => {
+                self.screens.push(o);
+                win::present(h, !self.run.hands_off);
+            }
+            Err(e) => {
+                self.shown.window = None;
+                self.say("The settings did not open", &e.message());
+            }
+        }
+    }
+    pub fn close_settings(&mut self, h: isize) {
+        if self.window() != Some(h) {
+            return;
+        }
+        if self.in_window {
+            self.set_field(None);
+        }
+        self.commit_field();
+        self.show_focus(None);
+        self.shown.tip.take_if(|t| t.monitor == h);
+        if self.hover.is_some_and(|x| x.0 == h) {
+            self.hover = None;
+        }
+        self.pointer.take_if(|p| p.0 == h);
+        self.grab = crate::input::Grab::None;
+        (self.shown.window, self.in_window) = (None, false);
+        self.screens.retain(|s| !s.framed);
+        self.dirty |= topic::VIEW;
+        self.later(Tick::Trim, 5000);
+    }
+    fn fit_window(&mut self, h: isize) {
+        let Some(s) = self.screens.iter_mut().find(|s| s.framed && s.input == h) else { return };
+        if s.fit(&self.st) {
+            let _ = s.restyle(&self.st, self.motion, true, None);
+        }
+        self.dirty |= topic::VIEW;
+    }
     /// The screen to open something on when nobody said which.
     pub fn here(&self) -> isize {
         let (x, y) = util::cursor();
         let m = util::monitor_at(x, y);
-        if self.screens.iter().any(|s| s.m.id == m) {
+        if self.bars().any(|s| s.m.id == m) {
             m
         } else {
             self.st.monitor
@@ -2022,9 +2115,12 @@ impl App {
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
         self.clear_tray_menu();
         self.close_menu();
+        if let What::Settings(p) = what {
+            return self.open_settings(p, monitor);
+        }
         self.cancel(Tick::Unhover);
         // A screen that has just lost its bar cannot show anything.
-        let monitor = monitor.filter(|m| self.screen(*m).is_some()).unwrap_or_else(|| match &self.shown.panel {
+        let monitor = monitor.filter(|m| self.bars().any(|s| s.m.id == *m)).unwrap_or_else(|| match &self.shown.panel {
             Some(p) => p.monitor,
             None => self.here(),
         });
@@ -2042,10 +2138,6 @@ impl App {
             }
         }
         let fresh = self.panel() != Some(&what);
-        if matches!(what, What::Settings(_)) {
-            // A page was asked for, and not what the search found.
-            self.st.drafts.insert(Field::Settings, TextBox::default());
-        }
         if what != What::Switcher {
             self.end_overview();
         }
@@ -2070,7 +2162,7 @@ impl App {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
                 let front = wins::foreground();
                 if front != h {
-                    if !self.screens.iter().any(|s| s.input == front) {
+                    if !self.ours(front) {
                         self.before = front;
                     }
                     win::focus(h);
@@ -2195,6 +2287,7 @@ impl App {
                 }
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
+                self.st.links = crate::install::Link::ALL.map(crate::install::linked);
             }
             _ => {}
         }
@@ -2244,7 +2337,7 @@ impl App {
     pub fn give_back(&mut self) {
         let mine = wins::foreground();
         let to = std::mem::take(&mut self.before);
-        if to != 0 && self.screens.iter().any(|s| s.input == mine) && wins::exists(to) {
+        if to != 0 && self.ours(mine) && wins::exists(to) {
             wins::activate(to);
         }
     }
@@ -2699,7 +2792,7 @@ impl App {
                 return crate::update::clean();
             }
             let now = crate::update::Now {
-                panel: self.shown.panel.is_some() || self.tray_menu.is_some(),
+                panel: self.shown.panel.is_some() || self.shown.window.is_some() || self.tray_menu.is_some(),
                 full: self.game || !self.covered.is_empty(),
                 busy: self.st.recording.is_some() || self.st.deck.phones.call.is_some(),
                 idle: util::idle_seconds(),
@@ -2717,7 +2810,7 @@ impl App {
     fn update_failed(&mut self, e: String) {
         self.dirty |= topic::UPDATE;
         self.st.renewal.stage = if self.st.renewal.by_hand { Stage::Failed(e.clone()) } else { Stage::Rest };
-        let seen = matches!(self.panel(), Some(What::Update | What::Settings(_)));
+        let seen = self.panel() == Some(&What::Update) || self.settings().is_some();
         if self.st.renewal.by_hand && !seen {
             self.say("That did not work", &e);
         }
@@ -2771,7 +2864,7 @@ impl App {
         }
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
-            let at = self.front().and_then(|(n, slot)| self.screens[n].surface(slot)).map(|s| (s.what.clone(), s.page.scrolled()));
+            let at = self.front().filter(|f| !self.screens[f.0].framed).and_then(|(n, slot)| self.screens[n].surface(slot)).map(|s| (s.what.clone(), s.page.scrolled()));
             self.start_over();
             self.build_desk();
             self.st.scrolled.replace(at);
@@ -2960,6 +3053,56 @@ fn step_aside_game(enabled: bool, was_game: bool, covered: bool, front_is_game: 
     enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
 }
 
+thread_local! {
+    static RUNNING: RefCell<Weak<RefCell<App>>> = const { RefCell::new(Weak::new()) };
+}
+/// Windows reads the messages itself while a frame is dragged: go on in between. Does nothing when we are at work already.
+pub fn meanwhile() {
+    let Some(app) = RUNNING.with_borrow(Weak::upgrade) else { return };
+    let Ok(mut a) = app.try_borrow_mut() else { return };
+    a.round();
+    a.settle();
+}
+/// The title bar of the settings goes on where the list of pages ends.
+fn dress(h: isize, st: &State) {
+    let c = st.pal.solid;
+    let part = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    win::dress(h, st.pal.dark, part(c.r) << 16 | part(c.g) << 8 | part(c.b));
+}
+
+fn main_loop(app: App) {
+    let host = app.host;
+    let app = Rc::new(RefCell::new(app));
+    RUNNING.set(Rc::downgrade(&app));
+    while !app.borrow().quit {
+        let next = app.borrow_mut().settle();
+        // The compositor sends what was changed from inside `GetMessageW`. Waiting in any
+        // other way, however similar, leaves its changes lying around until something else happens.
+        let mut quit = false;
+        unsafe {
+            let mut m = MSG::default();
+            let due = next.is_some_and(|t| t <= Instant::now());
+            if !due {
+                let ms = next.map_or(60_000, |t| t.saturating_duration_since(Instant::now()).as_millis().min(60_000) as u32 + 1);
+                SetTimer(Some(util::hwnd(host)), 1, ms, None);
+                quit |= !GetMessageW(&mut m, None, 0, 0).as_bool();
+                // Without this the key that wakes us up types nothing.
+                let _ = TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+            while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                quit |= m.message == WM_QUIT;
+                let _ = TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        }
+        let mut a = app.borrow_mut();
+        a.quit |= quit;
+        a.round();
+    }
+    app.borrow_mut().leave();
+}
+
 /// Start the interface and stay in it until the end.
 pub fn start(run: Run) -> Result<()> {
     unsafe { RoInitialize(RO_INIT_SINGLETHREADED)? };
@@ -2968,7 +3111,7 @@ pub fn start(run: Run) -> Result<()> {
         unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })? };
     // For dragging things onto the bar.
     unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
-    App::new(run)?.main_loop();
+    main_loop(App::new(run)?);
     Ok(())
 }
 

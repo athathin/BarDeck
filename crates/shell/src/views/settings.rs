@@ -1,6 +1,6 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
-use super::welcome::mark;
+use crate::install::Link;
 use crate::state::*;
 use crate::ui::*;
 use bardeck_core::color::Palette;
@@ -12,16 +12,19 @@ use bardeck_core::words::plural;
 use bardeck_core::{rect, Rect};
 use std::rc::Rc;
 
-pub const W: f32 = 880.0;
-pub const H: f32 = 680.0;
-const NAV: f32 = 216.0;
+/// The inside of the window when it opens, as in the other Deck apps.
+pub const WINDOW: (f32, f32) = (1000.0, 700.0);
+const NAV: f32 = 230.0;
+const SOURCE: &str = "https://github.com/athathin/BarDeck";
+/// The same for every Deck app.
+const DONATE: &str = "https://www.paypal.com/paypalme/athathin";
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 10.0;
 
 fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, "General"),
-        Page::Look => (g::BRUSH, "Appearance"),
+        Page::Look => (g::COLOURS, "Appearance"),
         Page::Bar => (g::APPS, "Bar"),
         Page::Home => (g::HOME, "Home panel"),
         Page::Search => (g::SEARCH, "Start and search"),
@@ -34,7 +37,8 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Phone => (g::PHONE, "Phone"),
         Page::Deck => (g::LINK, "Deck apps"),
         Page::Privacy => (g::SHIELD, "Privacy"),
-        Page::About => (g::INFO, "About"),
+        Page::System => (g::SYSTEM, "System"),
+        Page::Support => (g::HEART, "Support"),
     }
 }
 
@@ -60,41 +64,38 @@ fn through_app(st: &State, app: &str) -> String {
 pub fn draw(ui: &mut Ui, p: Page) {
     let (c, searching) = (ui.c, searching(ui.st));
     let mut a = ui.p.area();
-    let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
-    let mut top = nav.cut_top(46.0);
-    top.cut_left(8.0);
-    mark(ui, top.cut_left(22.0).center(20.0, 20.0));
-    top.cut_left(10.0);
-    ui.text(bardeck_core::APP, top, 15.0, 600, c.text);
-    ui.field(nav.cut_top(36.0), Field::Settings, "Search settings", Some(g::SEARCH), 13.0);
-    nav.cut_top(8.0);
-    // On a low screen they move together.
-    let line = (nav.h / Page::ALL.len() as f32).min(38.0);
+    // Places, sizes and colours are those of the settings of the other Deck apps.
+    let mut nav = a.cut_left(NAV);
+    nav.cut_top(24.0);
+    ui.text("Settings", nav.cut_top(36.0).inset(28.0, 0.0), 24.0, 600, c.text);
+    nav.cut_top(12.0);
+    ui.field(nav.cut_top(36.0).inset(16.0, 0.0), Field::Settings, "Search settings", Some(g::SEARCH), 13.0);
+    nav.cut_top(10.0);
+    nav.cut_bottom(12.0);
+    // They have few pages and we have many: on a low window the lines move together.
+    let line = (nav.h / Page::ALL.len() as f32).min(43.0);
     for x in Page::ALL {
-        let r = nav.cut_top(line).inset(0.0, 1.5);
+        let r = nav.cut_top(line).inset(0.0, 1.0);
         let on = x == p && !searching;
         let (gl, name) = page(x);
         if on {
-            ui.out.ring = Some((r, 8.0));
+            ui.p.fill(r, 0.0, c.card);
         }
-        if on {
-            ui.p.fill(r, 8.0, c.card);
-        }
-        ui.spot(r, name, 8.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
-        let mut q = r.inset(11.0, 0.0);
-        ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
-        q.cut_left(11.0);
-        ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
+        ui.spot(r, name, 0.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
+        let mut q = r;
+        q.cut_left(28.0);
+        q.cut_right(8.0);
+        let colour = if on { c.text } else { c.dim };
+        ui.p.icon(gl, q.cut_left(16.0), 16.0, colour);
+        q.cut_left(16.0);
+        ui.text(name, q, 15.0, if on { 600 } else { 400 }, colour);
     }
-    // The cards lie on a darker ground than the list of pages, as in the other Deck apps. Only its right corners are round.
-    let ground = rect(a.x, a.y + 1.0, a.w - 1.0, a.h - 2.0);
-    ui.p.fill(ground, 11.0, c.ground);
-    ui.p.fill(rect(ground.x, ground.y, 24.0, ground.h), 0.0, c.ground);
-    ui.p.fill(rect(a.x, ground.y, 1.0, ground.h), 0.0, c.line);
-    let mut a = a.inset(26.0, 16.0);
-    let mut head = a.cut_top(42.0);
-    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, "Close", Act::Close);
-    ui.text(if searching { "Found" } else { page(p).1 }, head, 20.0, 600, c.text);
+    ui.p.fill(a, 0.0, c.ground);
+    let mut a = a.inset(32.0, 0.0);
+    a.cut_top(22.0);
+    a.cut_bottom(12.0);
+    let head = a.cut_top(40.0);
+    ui.text(if searching { "Found" } else { page(p).1 }, head.inset(4.0, 0.0), 28.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
     let h = {
@@ -690,11 +691,11 @@ fn rows(l: &mut List, p: Page) {
             l.note("There is no account and no tracking. Notes, codes, clipboard, screen time and the list of your files live in one folder on this PC and are never sent anywhere.");
             l.toggle("Remember what I copy", "Passwords from password managers are always skipped", cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section("What goes online");
-            l.note("GitHub is asked once a day for a new version of BarDeck, unless you switch that off under About. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub, the names of what you watch on Netflix (and TVmaze). Web searches open in your browser.");
+            l.note("GitHub is asked once a day for a new version of BarDeck, unless you switch that off under System. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub, the names of what you watch on Netflix (and TVmaze). Web searches open in your browser.");
             l.button("Your data", "", "Open folder", Act::Url(bardeck_platform::util::data_dir().to_string_lossy().into_owned()));
         }
-        Page::About => {
-            l.section(bardeck_core::APP);
+        Page::System => {
+            l.section("Updates");
             let u = &st.renewal;
             let title = format!("Version {}", Version::own());
             match (&u.stage, u.other()) {
@@ -712,8 +713,26 @@ fn rows(l: &mut List, p: Page) {
                 l.button("What is new", "The changes in this version", "Show", Act::Open(What::Update));
             }
             l.toggle("Update by itself", "Asks GitHub once a day, and installs while you are away", cfg.general.updates, |c| c.general.updates ^= true);
-            l.note("Free software under the GPL 3.0 licence, without any warranty. An independent project, not connected with Microsoft.");
+            l.section("Where to find it");
+            for (k, on) in Link::ALL.into_iter().zip(st.links) {
+                let (title, sub) = match k {
+                    Link::Desktop => ("Desktop shortcut", "Opens BarDeck, or its settings while it runs"),
+                    Link::Start => ("Start menu shortcut", "In the list of apps of Start"),
+                };
+                l.switch(title, sub, on, Act::Shortcut(k, !on));
+            }
+            l.section("BarDeck itself");
             l.button("Quit", "The Windows taskbar comes back at once", "Quit", Act::Quit);
+            l.button("Remove BarDeck from this PC", "Asks first. The Windows taskbar comes back", "Uninstall BarDeck…", Act::Remove);
+        }
+        Page::Support => {
+            l.section("Enjoying BarDeck?");
+            l.note("BarDeck is free, with no ads, no account and no tracking. If it makes your days a little easier, a donation helps keep it and the other Deck apps going.");
+            l.button("Donate", "Opens PayPal in your browser. Any amount is welcome, and thank you!", "Donate with PayPal", Act::Url(DONATE.into()));
+            l.section("About");
+            l.button(&format!("{} {}", bardeck_core::APP, Version::own()), "Its code and its changes", "GitHub page", Act::Url(SOURCE.into()));
+            l.button("Something is wrong?", "Tell about a problem, or wish for something", "Report a problem", Act::Url(format!("{SOURCE}/issues/new/choose")));
+            l.note("Free software under the GPL 3.0 licence, without any warranty. An independent project, not connected with Microsoft.");
         }
     }
 }
@@ -776,6 +795,12 @@ fn short_url(u: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_last_pages_are_those_of_every_deck_app() {
+        let names: Vec<_> = Page::ALL.iter().map(|p| page(*p).1).collect();
+        assert_eq!(names[names.len() - 3..], ["Appearance", "System", "Support"]);
+        assert_eq!(names.iter().collect::<std::collections::HashSet<_>>().len(), names.len());
+    }
     #[test]
     fn settings_are_found_by_the_beginnings_of_their_words() {
         let found = |q: &str, text: &str| fits(&words(q), text);

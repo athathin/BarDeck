@@ -98,6 +98,8 @@ pub mod g {
     pub const GAME: char = '\u{E7FC}';
     pub const ZIP: char = '\u{F012}';
     pub const HEART: char = '\u{EB51}';
+    pub const COLOURS: char = '\u{E790}';
+    pub const SYSTEM: char = '\u{E770}';
     pub const REPLY: char = '\u{E97A}';
     pub const FILM: char = '\u{E714}';
     pub const FRAME: char = '\u{E737}';
