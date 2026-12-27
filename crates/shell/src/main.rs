@@ -47,6 +47,7 @@ const HELP: &str = "bardeck [option]
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
   --uninstall   remove that copy
+  --clean-up    undo what was set outside its folder, before another program removes it
   --version";
 
 /// How long to wait for Explorer where there is nothing else to do.
@@ -116,6 +117,11 @@ fn main() {
         }
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
+        "--clean-up" => {
+            if install::clean_up().is_err() {
+                std::process::exit(1);
+            }
+        }
         "--claude-statusline" => install::claude_line(),
         "--version" => println!("{} {}", bardeck_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),

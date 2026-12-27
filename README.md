@@ -105,7 +105,8 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 ## Known limits
 
 - Virtual desktops stay with Windows.
-- Night light has no public interface, so its tile opens the page Windows has for it.
+- Night light has no public interface. Its tile is a switch once night light has been used on the PC; before that it opens the page
+  Windows has for it.
 - Windows lets no program connect a wireless screen by itself. BarDeck lists them, and a click presses the one you chose in
   the panel of Windows.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs. The Windows key

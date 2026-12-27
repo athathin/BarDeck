@@ -119,6 +119,31 @@ pub fn refresh() {
     let _ = util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, "EstimatedSize", size);
 }
 
+/// Undo what lies outside our folders, without a question: for `uninstall`, and for a program that removes BarDeck itself.
+pub fn clean_up() -> Done {
+    let claude = claude_undo();
+    end_task();
+    if exe() == home().join("bardeck.exe") {
+        let _ = std::fs::remove_file(shortcut());
+        util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
+    }
+    claude.map_err(wrong)
+}
+
+/// Somebody may have made a task that starts it earlier than Windows would. It goes only if it starts this very file.
+fn end_task() {
+    let tool = folder("SystemRoot", r"System32\schtasks.exe");
+    let run = |args: &[&str]| Command::new(&tool).args(args).creation_flags(CREATE_NO_WINDOW.0).stdin(Stdio::null()).output();
+    if run(&["/Query", "/TN", APP, "/XML"]).is_ok_and(|o| starts(&String::from_utf8_lossy(&o.stdout), &exe())) {
+        let _ = run(&["/Delete", "/TN", APP, "/F"]);
+    }
+}
+fn starts(task: &str, file: &Path) -> bool {
+    let file = file.display().to_string().replace('&', "&amp;").to_lowercase();
+    let task = task.to_lowercase();
+    task.contains(&format!("<command>{file}</command>")) || task.contains(&format!("<command>\"{file}\"</command>"))
+}
+
 /// Undo all of it. Settings and lists are deleted only when the user says so.
 pub fn uninstall() -> Done {
     let ask = |text: &str, kind| unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(APP), kind | MB_SETFOREGROUND) };
@@ -129,7 +154,7 @@ pub fn uninstall() -> Done {
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
-    let _ = claude_undo();
+    let _ = clean_up();
     set_autostart(false)?;
     let _ = std::fs::remove_file(shortcut());
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
@@ -280,4 +305,18 @@ pub fn claude_line() {
         out += &format!(" · {} {:.0}%{left}", if w.length < 86400 { "5h" } else { "7d" }, ai.shown(w.used / 100.0) * 100.0);
     }
     println!("{out}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_task_that_starts_this_file_is_ours() {
+        let file = Path::new(r"C:\A & B\bardeck.exe");
+        assert!(starts(r"<Exec><Command>c:\a &amp; b\BarDeck.exe</Command></Exec>", file));
+        assert!(starts(r#"<Command>"C:\A &amp; B\bardeck.exe"</Command>"#, file));
+        assert!(!starts(r"<Command>C:\Other\bardeck.exe</Command>", file));
+        assert!(!starts("", file));
+    }
 }

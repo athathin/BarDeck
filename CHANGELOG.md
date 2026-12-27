@@ -3,6 +3,12 @@
 What changed in each version of BarDeck. The newest version is always on the
 [releases page](https://github.com/athathin/BarDeck/releases/latest), and BarDeck installs it by itself (Settings › About).
 
+## 0.1.1 (27 Dec 2026)
+
+Fixed:
+- Removing BarDeck through AppDeck also gives Claude Code its own status line back, instead of leaving it calling a program that is gone.
+- A task that starts BarDeck early at sign-in is removed together with it.
+
 ## 0.1.0 (27 Dec 2026)
 
 The first version on GitHub.
