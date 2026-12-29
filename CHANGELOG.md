@@ -6,6 +6,7 @@ What changed in each version of BarDeck. The newest version is always on the
 ## 0.1.4 (not released yet)
 
 Changed:
+- The middle part of the bar always has the same width, whether it shows a greeting, music, the volume, a timer or the next appointment, so the rest of the bar stands still. Only notifications and calls make it wider. Long titles of songs scroll.
 - The home panel keeps one size, whether music plays or not and however much is planned. The list of copied things, to-dos or notifications uses the room that is left, and steps aside for a whole month while music plays. Only notifications make the panel taller, when there are more than fit.
 - The mouse wheel changes the volume only over the loudspeaker on the bar, and no longer over the clock, the music or the rest of the island.
 - Only the menus of Windows itself are shown in BarDeck's look: the desktop, files, and the tray icons that belong to Windows. Every other program shows its own menu, because many draw it themselves and it could never be the same for all.

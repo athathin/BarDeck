@@ -15,6 +15,8 @@ use bardeck_core::{rect, Rect};
 pub const H: f32 = 40.0;
 /// As tall as the others, except while it shows a notification.
 pub const PILL_H: f32 = H;
+/// How wide the pill is, whatever it shows, so that the bar stands still. Only notifications and calls may need more.
+const PILL_W: f32 = 240.0;
 pub const SLOT: f32 = 42.0;
 const ICON: f32 = 26.0;
 const MARK: f32 = 19.0;
@@ -831,14 +833,26 @@ fn talking(f: &mut Flow, st: &State) {
     f.gap(8.0);
 }
 fn pill(f: &mut Flow, st: &State) {
+    let mut alone = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h };
+    said(&mut alone, st);
+    let (from, spare) = (f.x, (PILL_W - alone.x).max(0.0));
+    // A screenshot flies to its place on the left.
+    f.gap(if st.pill() == Pill::Shot { 0.0 } else { spare / 2.0 });
+    said(f, st);
+    f.x = from + alone.x + spare;
+}
+/// What the pill has to say.
+fn said(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
         Pill::Idle => {
             f.gap(18.0);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
             f.gap(9.0);
-            f.text(&greeting(st), 13.5, 600, c.text);
-            f.gap(20.0);
+            let hello = greeting(st);
+            let w = f.sh.measure(&hello, 13.5, 600, None).0.ceil() + 1.0;
+            f.add(w.min(PILL_W - 18.0 - 8.0 - 9.0 - 14.0), |ui, r| ui.text(&hello, r, 13.5, 600, c.text));
+            f.gap(14.0);
         }
         Pill::Agents => {
             let list = st.busy_agents();
@@ -856,8 +870,7 @@ fn pill(f: &mut Flow, st: &State) {
                 _ if waits => plural(n, "agent waits for you", "agents wait for you"),
                 _ => plural(n, "agent at work", "agents at work"),
             };
-            let w = f.sh.measure(&title, 13.0, 600, None).0.ceil() + 2.0;
-            f.add(w.clamp(60.0, 230.0), |ui, r| {
+            f.add(PILL_W - 11.0 - 26.0 - 10.0 - 14.0, |ui, r| {
                 if n > 1 {
                     return ui.text(&title, r, 13.0, 600, if waits { c.warn } else { c.text });
                 }
@@ -865,7 +878,7 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.text(&title, top, 13.0, 600, c.text);
                 ui.text(doing(a.phase), below, 11.5, 400, if waits { c.warn } else { c.dim });
             });
-            f.gap(18.0);
+            f.gap(14.0);
         }
         Pill::Media => {
             let Some(t) = &st.track else { return };
@@ -878,9 +891,8 @@ fn pill(f: &mut Flow, st: &State) {
                 }
             });
             f.gap(10.0);
-            let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            let shown = w.clamp(60.0, 210.0);
-            f.add(shown, |ui, r| {
+            let wave = if st.cfg.look.wave { 26.0 + 16.0 } else { 0.0 };
+            f.add(PILL_W - 8.0 - 28.0 - 10.0 - 14.0 - wave, |ui, r| {
                 let full = ui.p.measure(&t.title, 13.0, 600);
                 let (top, below) = lines(r);
                 let (title, artist) = if t.artist.is_empty() { (r, None) } else { (top, Some(below)) };
@@ -989,18 +1001,20 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
             f.icon(g::KEYBOARD, 16.0, c.accent);
             f.gap(11.0);
-            f.text(&name, 13.0, 600, c.text);
-            f.gap(18.0);
+            let w = f.sh.measure(&name, 13.0, 600, None).0.ceil() + 1.0;
+            f.add(w.min(PILL_W - 18.0 - 18.0 - 11.0 - 14.0), |ui, r| ui.text(&name, r, 13.0, 600, c.text));
+            f.gap(14.0);
         }
         Pill::Volume | Pill::Brightness(_) => {
             let (v, glyph) = match st.pill() {
                 Pill::Brightness(v) => (v, g::SUN),
                 _ => (if st.sound.muted { 0.0 } else { st.sound.volume }, volume_glyph(st)),
             };
+            let full = f.sh.measure("100%", 13.0, 600, None).0.ceil() + 1.0;
             f.gap(16.0);
             f.icon(glyph, 16.0, c.text);
             f.gap(12.0);
-            f.add(130.0, |ui, r| {
+            f.add(PILL_W - 16.0 - 18.0 - 12.0 - 12.0 - full - 16.0, |ui, r| {
                 let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
                 ui.p.fill(b, 3.0, c.track);
                 ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
@@ -1011,14 +1025,16 @@ fn pill(f: &mut Flow, st: &State) {
         }
         Pill::Next(start, title) => {
             let min = (start - st.now + 59) / 60;
-            f.gap(16.0);
+            let when = if min > 0 { format!("in {min} min") } else { "now".to_string() };
+            f.gap(14.0);
             f.icon(g::CALENDAR, 15.0, c.accent);
             f.gap(10.0);
-            let w = f.sh.measure(&title, 13.0, 600, None).0.min(210.0).ceil() + 1.0;
+            let room = PILL_W - 14.0 - 17.0 - 10.0 - 8.0 - f.sh.measure(&when, 12.5, 400, None).0.ceil() - 1.0 - 14.0;
+            let w = (f.sh.measure(&title, 13.0, 600, None).0.ceil() + 1.0).min(room);
             f.add(w, |ui, r| ui.text(&title, r, 13.0, 600, c.text));
             f.gap(8.0);
-            f.text(&if min > 0 { format!("in {min} min") } else { "now".to_string() }, 12.5, 400, c.dim);
-            f.gap(18.0);
+            f.text(&when, 12.5, 400, c.dim);
+            f.gap(14.0);
         }
     }
 }
@@ -1080,6 +1096,58 @@ mod tests {
         let look = bardeck_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true };
         let st = State::new(Default::default(), look);
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
+    }
+
+    #[test]
+    fn only_notifications_and_calls_make_the_pill_wider() {
+        use super::*;
+        use bardeck_platform::{media::Track, notify::Note};
+        use std::time::{Duration, Instant};
+        let look = bardeck_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true };
+        let sh = bardeck_compose::Gfx::fonts().unwrap();
+        let (at, soon) = (Instant::now(), Instant::now() + Duration::from_secs(60));
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let wide = |st: &State| size(st, &sh, ctx, Island::Pill).0;
+        let new = || State::new(Default::default(), look.clone());
+        let mut all = vec![new()];
+        for (title, wave) in [("a", true), ("A very long title of a song that never seems to end at all", true), ("a", false)] {
+            let mut st = new();
+            st.cfg.look.wave = wave;
+            st.track = Some(Track { app: "a".into(), title: title.into(), artist: "b".into(), cover: None, playing: true, position: 0.0, duration: 9.0, at, can_next: true, can_prev: true, can_seek: true, sources: 1 });
+            all.push(st);
+        }
+        let mut st = new();
+        st.cfg.general.name = "Somebody with a remarkably long name".into();
+        all.push(st);
+        for name in ["Greek", "Chinese (Simplified, Mainland China), another keyboard"] {
+            let mut st = new();
+            st.spoken = Some((name.into(), soon));
+            all.push(st);
+        }
+        for v in [0.0, 0.5, 1.0] {
+            let mut st = new();
+            (st.sound.volume, st.volume_until) = (v, Some(soon));
+            all.push(st);
+        }
+        let mut st = new();
+        st.recording = Some(at);
+        all.push(st);
+        let mut st = new();
+        st.timer = Some(Timer { total: 7200, ends: soon, paused: None, focus: true });
+        all.push(st);
+        for title in ["Tea", "A meeting about a great many things that could have been a letter"] {
+            let mut st = new();
+            st.events = vec![bardeck_core::ics::Event { title: title.into(), place: String::new(), start: st.now + 600, end: st.now + 900, all_day: false }];
+            assert!(matches!(st.pill(), Pill::Next(..)));
+            all.push(st);
+        }
+        for st in &all {
+            assert_eq!(wide(st), PILL_W, "{:?}", st.pill());
+        }
+        let mut st = new();
+        let note = Note { title: "Somebody".into(), body: "Are we still on for tomorrow? I can bring the prints.".into(), ..Default::default() };
+        st.toast = Some(Toast { note, until: soon, to: To::Sender });
+        assert!(wide(&st) > PILL_W);
     }
 
     #[test]

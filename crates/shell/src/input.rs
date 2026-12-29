@@ -716,7 +716,7 @@ impl App {
     fn wheel(&mut self, h: isize, delta: i32, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].point(x, y);
-        // The pill grows to show the volume and pushes the loudspeaker aside: it goes on until the pointer moves.
+        // The loudspeaker may move while the volume takes the place of a notification: it goes on until the pointer moves.
         let now = Instant::now();
         let goes_on = self.louder.is_some_and(|l| same_turn(l, (h, x, y), now));
         let hit = self.screens[n].hit(&self.st, x, y);
