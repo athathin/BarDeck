@@ -1166,10 +1166,14 @@ impl App {
     }
     /// Where the menu of a right click goes: over the middle of its panel, wherever in it the pointer was.
     /// On the bar every app has a place of its own, Start too, and so has each part beside the clock.
+    /// What was copied has its menu at the pointer.
     fn menu_x(&self, n: usize, slot: Slot, act: &Act, at: &At) -> f32 {
         let (Act::Open(what @ What::Menu(_)), Some(s)) = (act, self.screens[n].surface(slot)) else { return at.x };
         if matches!(s.what, What::Island(Island::Apps | Island::Status)) && at.from.w > 0.0 {
             return at.from.cx();
+        }
+        if beside_pointer(&s.what, what) {
+            return at.x;
         }
         let ctx = self.screens[n].ctx;
         if crate::layout::by_the_bar(&self.st, ctx, at.y) {
@@ -1584,6 +1588,12 @@ impl App {
     }
 }
 
+/// Whether the menu belongs beside the pointer: what was copied fills a wide panel, and over its middle the menu
+/// would stand far from the picture or line it is about.
+fn beside_pointer(panel: &What, menu: &What) -> bool {
+    matches!((panel, menu), (What::Clips, What::Menu(Menu::Stash(_))))
+}
+
 fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<Place> {
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
@@ -1609,6 +1619,15 @@ mod tests {
         assert_eq!(first_tray(controls.into_iter()), None);
         let icons = [(Place::Chrome(1), &Act::Tray(3)), (Place::Chrome(2), &Act::Tray(6))];
         assert_eq!(first_tray(controls.into_iter().chain(icons)), Some(Place::Chrome(1)));
+    }
+
+    #[test]
+    fn menu_of_a_copied_thing_opens_at_the_pointer() {
+        let menu = What::Menu(Menu::Stash(1));
+        assert!(beside_pointer(&What::Clips, &menu));
+        // Everything else keeps its menu over the middle.
+        assert!(!beside_pointer(&What::Quick(Quick::Main), &menu));
+        assert!(!beside_pointer(&What::Clips, &What::Menu(Menu::Start)));
     }
 
     #[test]
