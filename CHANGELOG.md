@@ -8,7 +8,11 @@ What changed in each version of BarDeck. The newest version is always on the
 Changed:
 - Only the menus of Windows itself are shown in BarDeck's look: the desktop, files, and the tray icons that belong to Windows. Every other program shows its own menu, because many draw it themselves and it could never be the same for all.
 
+New:
+- "Full menu at once" (Settings › Appearance): a right click on the desktop or a file opens the full menu in BarDeck's look, without the short menu of Windows 11 and its "Show more options". Off until you switch it on, and it works once Explorer has started again.
+
 Fixed:
+- A right click between the tiles and tray icons of the quick settings opens nothing. Before, a menu came up that was about other things.
 - Choosing from a menu shown in BarDeck's look does what it says. Windows often closed the real menu at the click, before BarDeck could pass the choice on.
 - Icons of programs like Discord are no longer missing from the panel now and then after BarDeck starts.
 - Windows' icon for a microphone in use is gone from the panel: it came and went by chance and did nothing when clicked. BarDeck shows who is listening itself, and a click on that line opens the microphone settings.

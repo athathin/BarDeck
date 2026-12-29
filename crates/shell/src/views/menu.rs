@@ -104,6 +104,8 @@ pub fn about(st: &State, w: &What) -> Option<Menu> {
         What::Island(Island::Status) => Menu::Part(Part::Quick),
         What::Island(i) | What::Widget(i) => Menu::Part(Part::Island(*i)),
         What::Weather => Menu::Part(Part::Weather),
+        // Its tiles and sliders have menus. One for the space between them would be about none of them.
+        What::Quick(Quick::Main) => return None,
         What::Quick(q) => Menu::Part(super::quick::part(*q)),
         What::Home => Menu::Part(Part::Home),
         What::Start => Menu::Part(Part::Search),

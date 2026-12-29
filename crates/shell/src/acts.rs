@@ -455,6 +455,14 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.dirty |= topic::VIEW;
             }
+            Act::FullMenus(on) => {
+                match crate::install::set_full_menus(on) {
+                    Ok(()) => self.say("Restart Explorer to see it", "Right-click Start, Restart Explorer. Open folders close."),
+                    Err(e) => self.say("That did not work", &e.message()),
+                }
+                self.st.full_menus = crate::install::full_menus();
+                self.dirty |= topic::VIEW;
+            }
             Act::Claude(to) => {
                 let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
                 match &done {

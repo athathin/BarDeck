@@ -353,6 +353,7 @@ impl App {
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
+        st.full_menus = crate::install::full_menus();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), st.cfg.home.media, whom(&st.cfg.home)),
@@ -2302,6 +2303,7 @@ impl App {
                     self.st.zones = util::zones();
                 }
                 self.st.autostart = crate::install::autostart();
+                self.st.full_menus = crate::install::full_menus();
                 self.st.claude_ready = crate::install::claude_ready();
                 self.st.links = crate::install::Link::ALL.map(crate::install::linked);
             }

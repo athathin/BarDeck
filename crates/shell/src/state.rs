@@ -419,6 +419,7 @@ pub enum Act {
     Answer(bool),
     Quit,
     RestartExplorer,
+    FullMenus(bool),
     ShowDesktop,
     EmptyBin,
     /// Something out of the list of an app.
@@ -827,6 +828,8 @@ pub struct State {
     pub monitor: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// The desktop and files open the full menu at once.
+    pub full_menus: bool,
     /// The page of the settings seen last: that is where they open.
     pub page: Page,
     /// On the desktop, and in the Start menu.
@@ -946,6 +949,7 @@ impl State {
             monitor: 0,
             claude_ready: false,
             autostart: false,
+            full_menus: false,
             page: Page::General,
             links: [false; 2],
         }

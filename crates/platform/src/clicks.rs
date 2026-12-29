@@ -41,31 +41,24 @@ pub fn start() {
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             match m.message {
                 HOLD if on.is_none() => on = SetWindowsHookExW(WH_MOUSE_LL, Some(hook), GetModuleHandleW(None).ok().map(|m| m.into()), 0).ok(),
-                // A button that went down for us also has to come up for us.
-                FREE if HELD.get() != [0; 3] => {
-                    let _ = SetTimer(None, 0, 50, None);
-                    WAITS.set(true);
-                }
-                FREE => free(&mut on),
-                WM_TIMER => {
-                    let _ = KillTimer(None, m.wParam.0);
-                    if WAITS.replace(false) {
-                        let _ = PostThreadMessageW(GetCurrentThreadId(), FREE, WPARAM(0), LPARAM(0));
+                HOLD => {}
+                // A button that went down for us also has to come up for us. The hook says when it has.
+                FREE if HELD.get() == [0; 3] => {
+                    if let Some(h) = on.take() {
+                        let _ = UnhookWindowsHookEx(h);
                     }
                 }
                 _ => {}
             }
-            if m.message == HOLD {
-                WAITS.set(false);
+            // A new menu may have opened in the meantime.
+            match m.message {
+                HOLD => LEAVING.set(false),
+                FREE => LEAVING.set(on.is_some()),
+                _ => {}
             }
         }
     });
     THREAD.store(rx.recv().unwrap_or(0), SeqCst);
-}
-fn free(on: &mut Option<HHOOK>) {
-    if let Some(h) = on.take() {
-        let _ = unsafe { UnhookWindowsHookEx(h) };
-    }
 }
 /// From when a menu is open until it is gone.
 pub fn hold(on: bool) {
@@ -75,7 +68,8 @@ pub fn hold(on: bool) {
 thread_local! {
     /// Which window has the left, right and middle button down.
     static HELD: Cell<[isize; 3]> = const { Cell::new([0; 3]) };
-    static WAITS: Cell<bool> = const { Cell::new(false) };
+    /// The menu is gone, and the hook goes with the last button.
+    static LEAVING: Cell<bool> = const { Cell::new(false) };
 }
 unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
@@ -97,6 +91,9 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     std::mem::take(&mut held[b])
                 };
                 HELD.set(held);
+                if LEAVING.get() && held == [0; 3] {
+                    let _ = PostThreadMessageW(GetCurrentThreadId(), FREE, WPARAM(0), LPARAM(0));
+                }
                 if window != 0 {
                     let mut q = p;
                     let _ = ScreenToClient(hwnd(window), &mut q);

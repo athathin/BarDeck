@@ -155,10 +155,36 @@ pub fn remove() -> Done {
     hub.map_or(Err(std::io::ErrorKind::NotFound.into()), |h| run(&h, &["--uninstall", APP])).or_else(|_| run(&me, &["--uninstall"])).map_err(wrong)
 }
 
+/// Whoever has this key empty for themselves gets the full menu of the desktop and of files at once, as before Windows 11, and not
+/// the short one with "Show more options", which nobody else can draw. Explorer looks when it starts.
+const SHORT_MENU: &str = r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}";
+pub fn full_menus() -> bool {
+    full_menus_at(SHORT_MENU)
+}
+pub fn set_full_menus(on: bool) -> Done {
+    set_full_menus_at(SHORT_MENU, on)
+}
+fn full_menus_at(key: &str) -> bool {
+    util::reg_text(HKEY_CURRENT_USER, &format!(r"{key}\InprocServer32"), "").is_some_and(|t| t.is_empty())
+}
+fn set_full_menus_at(key: &str, on: bool) -> Done {
+    if !on {
+        util::reg_delete_tree(HKEY_CURRENT_USER, key);
+        return if full_menus_at(key) { Err(wrong("Windows did not allow it")) } else { Ok(()) };
+    }
+    util::reg_set_text(HKEY_CURRENT_USER, &format!(r"{key}\InprocServer32"), "", "")?;
+    // Our name on it: `clean_up` leaves alone what somebody did without us.
+    util::reg_set_text(HKEY_CURRENT_USER, key, APP, "1")
+}
+
 /// Undo what lies outside our folders, without a question: for `uninstall`, and for a program that removes BarDeck itself.
 pub fn clean_up() -> Done {
     let claude = claude_undo();
     end_task();
+    // A copy with a data folder of its own is not the one the user set this with.
+    if std::env::var_os("BARDECK_HOME").is_none() && util::reg_text(HKEY_CURRENT_USER, SHORT_MENU, APP).is_some() {
+        let _ = set_full_menus(false);
+    }
     if exe() == home().join("bardeck.exe") {
         let _ = std::fs::remove_file(shortcut());
         util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
@@ -366,6 +392,16 @@ pub fn claude_line() {
 mod tests {
     use super::*;
 
+    #[test]
+    fn full_menus_come_and_go() {
+        let key = format!(r"Software\BarDeckTest\{}", std::process::id());
+        assert!(!full_menus_at(&key));
+        set_full_menus_at(&key, true).unwrap();
+        assert!(full_menus_at(&key) && util::reg_text(HKEY_CURRENT_USER, &key, APP).is_some());
+        set_full_menus_at(&key, false).unwrap();
+        assert!(!full_menus_at(&key) && util::reg_text(HKEY_CURRENT_USER, &key, APP).is_none());
+        util::reg_delete_tree(HKEY_CURRENT_USER, r"Software\BarDeckTest");
+    }
     #[test]
     fn only_what_is_ours_goes_with_the_program() {
         let data = Path::new(r"C:\U\AppData\Local\BarDeck");
