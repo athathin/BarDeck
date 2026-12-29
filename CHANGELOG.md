@@ -10,6 +10,7 @@ Changed:
 
 New:
 - "Full menu at once" (Settings › Appearance): a right click on the desktop or a file opens the full menu in BarDeck's look, without the short menu of Windows 11 and its "Show more options". Off until you switch it on, and it works once Explorer has started again.
+- The desktop's menu is short: what programs added to it (Git, NVIDIA and the like) waits behind "More".
 
 Fixed:
 - A right click between the tiles and tray icons of the quick settings opens nothing. Before, a menu came up that was about other things.

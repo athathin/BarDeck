@@ -30,6 +30,8 @@ pub struct Line {
     pub grey: bool,
     /// Opens another menu.
     pub more: bool,
+    /// What programs added to the menu of the desktop: it waits behind a line of ours.
+    pub extra: bool,
 }
 impl Line {
     fn new(words: &str, kind: MENU_ITEM_TYPE, state: MENU_ITEM_STATE, more: bool) -> Line {
@@ -39,7 +41,7 @@ impl Line {
         let (label, keys) = words.split_once('\t').unwrap_or((words, ""));
         // Either of the two bits of `MFS_DISABLED` is enough. A single & marks the letter after it.
         let label = label.replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&");
-        Line { label: label.trim().into(), keys: keys.trim().into(), checked: state.contains(MFS_CHECKED), grey: state.0 & MFS_DISABLED.0 != 0, more }
+        Line { label: label.trim().into(), keys: keys.trim().into(), checked: state.contains(MFS_CHECKED), grey: state.0 & MFS_DISABLED.0 != 0, more, extra: false }
     }
 }
 
@@ -267,7 +269,7 @@ fn opened(h: HWND) {
     let mut mouse = POINT::default();
     let _ = unsafe { GetCursorPos(&mut mouse) };
     let menu = HMENU(send(id(h), GET_MENU, 0).unwrap_or(0) as _);
-    let Some(lines) = read(menu) else {
+    let Some((mut lines, ids)) = read(menu) else {
         // As Windows draws it. The menu it belongs to may be far outside the screen, so it does not know where to go.
         if level > 0 {
             let _ = unsafe { SetWindowPos(h, None, mouse.x, mouse.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
@@ -278,6 +280,9 @@ fn opened(h: HWND) {
         return;
     }
     if level == 0 {
+        if of_desktop(owner) {
+            set_aside(&mut lines, &ids);
+        }
         if let Some(old) = SESSION.with_borrow(|s| s.as_ref().map(|s| s.open[0])) {
             closed(old);
         }
@@ -324,7 +329,31 @@ fn wanted(menu: HWND, owner: HWND) -> bool {
         EXPECTED.store(0, SeqCst);
         return true;
     }
-    matches!(class(unsafe { GetAncestor(owner, GA_ROOT) }).as_str(), "Progman" | "WorkerW" | "CabinetWClass")
+    of_desktop(owner) || root(owner) == "CabinetWClass"
+}
+fn root(h: HWND) -> String {
+    class(unsafe { GetAncestor(h, GA_ROOT) })
+}
+fn of_desktop(owner: HWND) -> bool {
+    matches!(root(owner).as_str(), "Progman" | "WorkerW")
+}
+/// Mark what programs added to the menu of the desktop. Its own lines have the same numbers in every language: these, and the
+/// separators around "New", after which only the settings of Windows follow. In any other menu nothing is marked.
+fn set_aside(lines: &mut [Line], ids: &[u32]) {
+    const VIEW: u32 = 0x7909;
+    const SORT: u32 = 0x7904;
+    const REFRESH: u32 = 0x7903;
+    const PASTE: u32 = 0x7902;
+    const NEW: u32 = 0x7AFD;
+    const END: u32 = 0x7AFE;
+    let place = |id| ids.iter().position(|i| *i == id);
+    let (Some(_), Some(_), Some(new), Some(end)) = (place(VIEW), place(REFRESH), place(NEW), place(END)) else { return };
+    let extra = |i: usize| i < new.min(end) && !lines[i].label.is_empty() && ![VIEW, SORT, REFRESH, PASTE].contains(&ids[i]);
+    let all: Vec<usize> = (0..lines.len()).filter(|i| extra(*i)).collect();
+    // A line of ours for a single one would save nothing.
+    if all.len() > 1 {
+        all.into_iter().for_each(|i| lines[i].extra = true);
+    }
 }
 /// Make it transparent. Programs that run as administrator do not allow that.
 fn veil(h: HWND) -> bool {
@@ -335,7 +364,8 @@ fn veil(h: HWND) -> bool {
     }
 }
 
-fn read(menu: HMENU) -> Option<Vec<Line>> {
+/// Its lines and their numbers.
+fn read(menu: HMENU) -> Option<(Vec<Line>, Vec<u32>)> {
     let n = unsafe { GetMenuItemCount(Some(menu)) };
     if !(1..=MOST as i32).contains(&n) {
         return None;
@@ -344,14 +374,14 @@ fn read(menu: HMENU) -> Option<Vec<Line>> {
         let mut b = [0u16; 512];
         let mut x = MENUITEMINFOW {
             cbSize: size_of::<MENUITEMINFOW>() as u32,
-            fMask: MIIM_FTYPE | MIIM_STATE | MIIM_STRING | MIIM_SUBMENU,
+            fMask: MIIM_FTYPE | MIIM_ID | MIIM_STATE | MIIM_STRING | MIIM_SUBMENU,
             dwTypeData: PWSTR(b.as_mut_ptr()),
             cch: b.len() as u32,
             ..Default::default()
         };
         unsafe { GetMenuItemInfoW(menu, i, true, &mut x) }.ok()?;
         let l = Line::new(&text(&b), x.fType, x.fState, !x.hSubMenu.is_invalid());
-        (x.fType.contains(MFT_SEPARATOR) || !l.label.is_empty()).then_some(l)
+        (x.fType.contains(MFT_SEPARATOR) || !l.label.is_empty()).then_some((l, x.wID))
     });
     all.collect()
 }
@@ -436,6 +466,34 @@ mod tests {
         assert!(on.checked && on.grey && on.more);
     }
     #[test]
+    fn what_programs_added_to_the_desktop_is_set_aside() {
+        let marked = |all: &[(&str, u32)]| {
+            let mut lines: Vec<Line> = all.iter().map(|l| Line { label: l.0.into(), ..Default::default() }).collect();
+            set_aside(&mut lines, &all.iter().map(|l| l.1).collect::<Vec<_>>());
+            lines.into_iter().filter(|l| l.extra).map(|l| l.label).collect::<Vec<_>>()
+        };
+        // As on a real desktop, the names in another language.
+        let desktop = [
+            ("Προβολή", 0x7909),
+            ("S", 0x7904),
+            ("R", 0x7903),
+            ("", u32::MAX),
+            ("P", 0x7902),
+            ("Terminal", 0x7953),
+            ("Git", 0x7959),
+            ("", u32::MAX),
+            ("NVIDIA", 0x7912),
+            ("", 0x7AFD),
+            ("New", 0x7913),
+            ("", 0x7AFE),
+            ("Display", 0x795C),
+        ];
+        assert_eq!(marked(&desktop), ["Terminal", "Git", "NVIDIA"]);
+        assert!(marked(&desktop[..11]).is_empty(), "not the menu we know");
+        let one: Vec<_> = desktop.iter().filter(|l| !["Git", "NVIDIA"].contains(&l.0)).copied().collect();
+        assert!(marked(&one).is_empty(), "one alone stays where it is");
+    }
+    #[test]
     fn only_programs_of_windows() {
         let ours = |p| of_windows(p, r"C:\WINDOWS");
         assert!(ours(r"C:\Windows\Explorer.EXE") && ours(r"C:\Windows\System32\SecurityHealthSystray.exe"));
@@ -466,7 +524,8 @@ mod tests {
             AppendMenuW(m, MF_SEPARATOR, 0, None).unwrap();
             AppendMenuW(m, MF_STRING | MF_GRAYED, 4, windows::core::w!("Grey")).unwrap();
             AppendMenuW(m, MF_POPUP, sub.0 as usize, windows::core::w!("More")).unwrap();
-            let v = read(m).unwrap();
+            let (v, ids) = read(m).unwrap();
+            assert_eq!((ids[0], ids[2]), (1, 4));
             assert!(v[0].checked && v[0].keys == "F2" && v[1].label.is_empty() && v[2].grey && v[3].more && !v[0].grey);
             // One that draws itself and does not say what: better as it is.
             AppendMenuW(m, MF_OWNERDRAW, 3, None).unwrap();
