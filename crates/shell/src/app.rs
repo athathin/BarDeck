@@ -842,8 +842,16 @@ impl App {
                 }
             }
             Tick::TrayClick => {
-                self.tray_click = None;
-                let ours = self.ours(wins::foreground());
+                let icon = self.tray_click.take().and_then(|(i, _)| self.st.tray.get(i)).map(|t| (t.hwnd, tray::owner_pid(t)));
+                let front = wins::foreground();
+                // Some open their menu with the left button too. It stays, and so does the panel below it.
+                if let Some((window, pid)) = icon.filter(|i| i.1 == wins::pid(util::hwnd(front)) && (!self.st.native.is_empty() || wins::in_menu(front))) {
+                    if let Some(input) = self.shown.panel.as_ref().and_then(|p| self.screen(p.monitor)).map(|s| s.input).filter(|_| self.tray_menu.is_none()) {
+                        self.tray_menu = Some(TrayMenu { window, pid, input, focus: MenuFocus::App });
+                    }
+                    return;
+                }
+                let ours = self.ours(front);
                 if !ours && !self.soft && self.tray_menu.is_none() && self.panel().is_some_and(|p| matches!(p, What::Quick(_))) {
                     self.close(false);
                 }
@@ -2583,9 +2591,18 @@ impl App {
         self.cancel(Tick::TrayMenu);
     }
 
+    /// Is the pointer on something of ours there?
+    fn pointed(&self, input: isize) -> bool {
+        let (x, y) = self.pointer();
+        self.screens.iter().find(|s| s.input == input).is_some_and(|s| {
+            let (x, y) = s.point(x - s.m.x, y - s.m.y);
+            s.hit(&self.st, x, y).is_some()
+        })
+    }
     fn tray_foreground(&mut self, settled: bool) {
-        let Some(menu) = &mut self.tray_menu else { return };
         let front = wins::foreground();
+        let returned = settled && front != 0 && front == self.before && self.tray_menu.as_ref().is_some_and(|m| self.pointed(m.input));
+        let Some(menu) = &mut self.tray_menu else { return };
         let foreground = if front == menu.input {
             Foreground::Panel
         } else if wins::pid(util::hwnd(front)) == menu.pid {
@@ -2593,7 +2610,7 @@ impl App {
         } else {
             Foreground::Elsewhere
         };
-        match menu.focus.change(foreground, settled, wins::exists(menu.window)) {
+        match menu.focus.change(foreground, settled, wins::exists(menu.window), returned) {
             tray_menu::Action::KeepWaiting => {}
             tray_menu::Action::TrackOwner => {
                 menu.focus = MenuFocus::App;

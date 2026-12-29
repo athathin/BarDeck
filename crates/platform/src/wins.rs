@@ -168,10 +168,13 @@ pub fn menu_of(process: u32, known: impl Fn(isize) -> bool) -> bool {
     }
     unsafe {
         // An ordinary menu belongs to a window that stays hidden, others are a window themselves.
-        let mut i = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-        let open = GetGUIThreadInfo(GetWindowThreadProcessId(hwnd(h), None), &mut i).is_ok() && (i.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE)).0 != 0;
-        open || !known(h) && IsWindowVisible(hwnd(h)).as_bool() && !IsIconic(hwnd(h)).as_bool()
+        in_menu(h) || !known(h) && IsWindowVisible(hwnd(h)).as_bool() && !IsIconic(hwnd(h)).as_bool()
     }
+}
+/// Has the program of this window one of the menus open that Windows draws?
+pub fn in_menu(h: isize) -> bool {
+    let mut i = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    unsafe { GetGUIThreadInfo(GetWindowThreadProcessId(hwnd(h), None), &mut i) }.is_ok() && (i.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE)).0 != 0
 }
 /// The window itself, or the main one if it is a dialog of it.
 pub fn root_owner(h: isize) -> isize {

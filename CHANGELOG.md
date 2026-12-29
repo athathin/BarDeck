@@ -3,6 +3,14 @@
 What changed in each version of BarDeck. The newest version is always on the
 [releases page](https://github.com/athathin/BarDeck/releases/latest), and BarDeck installs it by itself (Settings › System).
 
+## 0.1.4 (not released yet)
+
+Fixed:
+- Choosing from the menu of a tray icon, the desktop or a file does what it says. Windows often closed the real menu at the click, before BarDeck could pass the choice on.
+- Two quick right clicks count as two. The second one was lost.
+- A right click on Discord's icon while its menu is open opens the menu again, and no longer closes the panel.
+- Icons that open their menu with the left button, like "Safely Remove Hardware", show it in BarDeck's look and the panel stays. Before, that menu was left behind and the icon stopped answering.
+
 ## 0.1.3 (27 Dec 2026)
 
 Fixed:

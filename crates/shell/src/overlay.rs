@@ -13,6 +13,7 @@ use bardeck_core::color::Color;
 use bardeck_core::config::{Edge, Island};
 use bardeck_core::{rect, Rect};
 use bardeck_motion::{Motion, Spring};
+use bardeck_platform::clicks;
 use bardeck_platform::taskbar::Strip;
 use bardeck_platform::util::Monitor;
 use bardeck_platform::wins::Landing;
@@ -791,6 +792,11 @@ impl Overlay {
             win::region(self.input, &v);
             self.region = v;
         }
+        let native = [&self.menu, &self.sub].into_iter().flatten().filter(|s| matches!(s.what, What::Menu(Menu::Native(_)))).map(|s| {
+            let r = px(s.rect, k);
+            (self.m.x + r.x as i32, self.m.y + r.y as i32, self.m.x + r.right() as i32, self.m.y + r.bottom() as i32)
+        });
+        clicks::places(self.input, native);
     }
 
     /// The part between the middle of an island and the edge of the screen. It belongs to the island

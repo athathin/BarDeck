@@ -483,13 +483,22 @@ impl App {
         }
     }
 
+    fn on_tray_icon(&self, n: usize, x: f32, y: f32) -> bool {
+        let s = &self.screens[n];
+        s.hit(&self.st, x, y).and_then(|(slot, p)| s.spot(slot, p?)).is_some_and(|(s, _)| matches!(s.alt, Act::TrayMenu(_)))
+    }
     fn release(&mut self, h: isize, button: Button, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
         if matches!(self.grab, Grab::Window) {
             self.moved(h, x, y);
         }
+        let at = (x, y);
         let (x, y) = self.screens[n].point(x, y);
         let monitor = self.screens[n].m.id;
+        // The menu of a program that was open may have kept the press to itself. For the icon under the pointer it counts.
+        if button == Button::Right && matches!(self.grab, Grab::None) && self.on_tray_icon(n, x, y) {
+            self.press(h, button, at.0, at.1);
+        }
         let grab = std::mem::replace(&mut self.grab, Grab::None);
         win::capture(None);
         match grab {

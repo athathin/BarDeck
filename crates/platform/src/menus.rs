@@ -1,6 +1,7 @@
 //! The right-click menus of other programs, for showing them in our look. The real menu stays open, out of sight: it
 //! has the keyboard, fills its second menus when they open, and does what is chosen. Only menus Windows itself draws
 //! can be read, and one with a line that cannot be read is left as it is.
+use crate::clicks;
 use crate::image::{from_hbitmap, Pixels};
 use crate::util::{hwnd, id, text, thread};
 use crate::wins::pid;
@@ -94,6 +95,7 @@ thread_local! {
 pub fn listen(on: bool, post: impl FnOnce() -> Post<Event>) {
     ON.store(on, SeqCst);
     if on && THREAD.load(SeqCst) == 0 {
+        clicks::start();
         let post = post();
         let (tx, rx) = channel();
         thread("menus", move || unsafe {
@@ -269,6 +271,7 @@ fn opened(h: HWND) {
         }
         unsafe {
             let keys = SetWinEventHook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS, None, Some(hook), 0, thread, WINEVENT_OUTOFCONTEXT);
+            clicks::hold(true);
             SESSION.set(Some(Session { thread, owner, open: vec![id(h)], keys, timer: SetTimer(None, 0, 700, None) }));
         }
     } else {
@@ -297,6 +300,7 @@ fn closed(h: isize) {
             let _ = UnhookWinEvent(s.keys);
             let _ = KillTimer(None, s.timer);
         }
+        clicks::hold(false);
     }
     post(Event::Closed(h));
 }

@@ -9,6 +9,7 @@ pub mod audio;
 pub mod bin;
 pub mod bubble;
 pub mod cast;
+pub mod clicks;
 pub mod clipboard;
 pub mod deck;
 pub mod desktops;

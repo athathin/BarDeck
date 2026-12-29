@@ -611,9 +611,8 @@ impl App {
             if c == tray::Click::Right && matches!(self.panel(), Some(What::Quick(Quick::Main | Quick::Tray))) {
                 self.begin_tray_menu(screen.input, t.hwnd, tray::owner_pid(&t));
             }
-            if c == tray::Click::Right {
-                self.expect_popup(&t);
-            }
+            // Whichever button: some open their menu with the left one too.
+            self.expect_popup(&t, c == tray::Click::Right);
             tray::click(&t, c, x, y, RECT { left, top, right, bottom });
         }
     }

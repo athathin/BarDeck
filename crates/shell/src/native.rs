@@ -136,13 +136,14 @@ impl App {
         self.st.native.clear();
     }
 
-    /// A tray icon is about to open its menu, in whatever look.
-    pub fn expect_popup(&mut self, i: &tray::Icon) {
+    /// A tray icon is about to open its menu, in whatever look. `sure`: with the left button it may as well open its window,
+    /// which nothing of ours is to close.
+    pub fn expect_popup(&mut self, i: &tray::Icon, sure: bool) {
         let program = tray::owner_pid(i);
         if self.st.cfg.general.own_menus {
             menus::expect(program);
         }
-        self.tray_popup = Some((program, menus::popups(program)));
+        self.tray_popup = sure.then(|| (program, menus::popups(program)));
     }
     /// A click on us does not take the keyboard from a program, so its menu would stay. Returns whether the click was for that.
     pub fn close_popup(&mut self, button: Button) -> bool {
