@@ -338,12 +338,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle("Menus of Windows", "In this look on the desktop, on files and for the tray icons of Windows. Other programs keep their own", cfg.general.own_menus, |c| {
                 c.general.own_menus ^= true;
             });
-            l.switch(
-                "Full menu at once",
-                "On the desktop and on files, without \"Show more options\" first. The short menu of Windows 11 cannot have this look",
-                st.full_menus,
-                Act::FullMenus(!st.full_menus),
-            );
+            l.switch("Full menu at once", "The desktop and files skip the short menu of Windows 11 with \"Show more options\"", st.full_menus, Act::FullMenus(!st.full_menus));
             l.section("Motion");
             l.pick("Character", "", picks!(cfg.look.style, look.style; "Springy" => MotionStyle::Springy, "Calm" => MotionStyle::Calm));
             l.pick("Speed", "", picks!(cfg.look.speed, look.speed; "Relaxed" => MotionSpeed::Relaxed, "Normal" => MotionSpeed::Normal, "Snappy" => MotionSpeed::Snappy));
