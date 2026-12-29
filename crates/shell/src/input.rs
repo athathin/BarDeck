@@ -857,6 +857,7 @@ impl App {
         match &self.typed_panel()?.what {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Clock => Some(Field::Agenda),
             What::Emoji if self.st.emoji.group == GIFS && bardeck_core::gif::key(&self.st.cfg.general.gif_key).is_none() => Some(Field::GifKey),
             What::Emoji => Some(Field::Emoji),
             What::Run => Some(Field::Run),
@@ -1283,6 +1284,7 @@ impl App {
             Key::Project => toggle(self, What::Quick(Quick::Project)),
             Key::Run => toggle(self, What::Run),
             Key::Home => toggle(self, What::Home),
+            Key::Calendar => toggle(self, What::Clock),
             Key::Emoji if self.panel() == Some(&What::Emoji) => self.close(true),
             Key::Emoji => self.emoji_here(),
             Key::Files => self.files(),
@@ -1544,7 +1546,7 @@ impl App {
                 };
                 self.over_app(app);
                 if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
-                    (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
+                    self.st.tab = Tab::Stash;
                     if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
                         self.open_soft(What::Home, m, r);
                     }

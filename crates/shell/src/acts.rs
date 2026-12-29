@@ -297,9 +297,17 @@ impl App {
                 self.st.day = d;
                 self.dirty |= topic::VIEW;
             }
-            Act::Month => {
-                self.st.month ^= true;
-                self.dirty |= topic::VIEW;
+            Act::Reminded(i) => {
+                if let Some(e) = self.st.own.get_mut(i) {
+                    e.remind = None;
+                }
+                self.events_changed();
+            }
+            Act::RemindLater(i) => {
+                if let Some(e) = self.st.own.get_mut(i) {
+                    e.remind = Some(bardeck_platform::util::local_now().div_euclid(60) * 60 + 600);
+                }
+                self.events_changed();
             }
             Act::EventDelete(i) => {
                 if i < self.st.own.len() {
@@ -680,22 +688,22 @@ impl App {
                     self.act(act, self.keyboard());
                 }
             }
-            Field::Todo | Field::Agenda => {
+            Field::Agenda => {
                 let today = self.st.today();
-                let Some(e) = quickadd::parse(&text, today) else { return };
+                self.st.now = bardeck_platform::util::local_now();
+                let Some(e) = quickadd::wish(&text, self.st.now) else { return };
                 // On another day's page a day has to be named only to mean a different one.
-                let day = if f == Field::Agenda && e.day == today { self.st.day } else { e.day };
-                match (f, e.minutes) {
-                    (Field::Todo, None) => {
+                let day = if e.day == today { self.st.day } else { e.day };
+                match e.minutes {
+                    None if self.st.cfg.home.todo => {
                         self.st.todos.push(Todo { text: e.title, done: false, day });
                         self.todos_changed();
                     }
-                    (_, m) => {
-                        self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)) });
+                    m => {
+                        let start = day.at(m.unwrap_or(0));
+                        self.st.own.push(OwnEvent { title: e.title, start, remind: m.map(|_| start).filter(|s| *s > self.st.now) });
+                        self.st.day = day;
                         self.events_changed();
-                        if f == Field::Todo {
-                            self.st.day = day;
-                        }
                     }
                 }
                 clear(self);

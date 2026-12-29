@@ -93,7 +93,7 @@ pub fn rest(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> f32 {
 const TALL: f32 = 62.0;
 fn pill_height(st: &State) -> f32 {
     match st.pill() {
-        Pill::Toast | Pill::Call => TALL,
+        Pill::Toast | Pill::Call | Pill::Reminder(_) => TALL,
         _ => PILL_H,
     }
 }
@@ -169,6 +169,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::OnCall => (format!("On the phone with {}", caller(st)), Act::Deck(DeckApp::Sync, vec![])),
             Pill::Code => (format!("Copy: {}", st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
+            Pill::Reminder(n) => (format!("It is time: {}", st.own.get(n)?.title), Act::Toggle(What::Clock)),
+            Pill::Next(..) => ("Calendar".into(), Act::Toggle(What::Clock)),
             _ => ("Home".to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
@@ -403,7 +405,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 });
             }
             let now = bardeck_core::words::long_date(day) + ", " + &st.clock(minutes(st.now));
-            chunk(f, "Home", now, Act::Toggle(What::Home), Part::Clock, &mut |f| {
+            chunk(f, "Calendar", now, Act::Toggle(What::Clock), Part::Clock, &mut |f| {
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
                 f.gap(7.0);
                 let time = |secs| if st.cfg.general.seconds { bardeck_core::date::clock_with(secs, st.h24()) } else { st.clock(minutes(secs)) };
@@ -777,6 +779,29 @@ fn note(f: &mut Flow, st: &State, n: &bardeck_platform::notify::Note, most: f32)
     });
     f.gap(12.0);
 }
+/// It is time for something, and it stays until that is answered.
+fn reminder(f: &mut Flow, st: &State, i: usize) {
+    let c = f.c;
+    let Some(e) = st.own.get(i) else { return };
+    f.gap(18.0);
+    f.add(30.0, |ui, r| ui.p.icon(g::BELL, r, 20.0, c.accent));
+    f.gap(13.0);
+    let when = st.clock(minutes(e.start));
+    let w = f.sh.measure(&e.title, 13.5, 600, None).0.clamp(90.0, 260.0).ceil() + 2.0;
+    f.add(w, |ui, r| {
+        ui.text(&e.title, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
+        ui.text(&when, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
+    });
+    f.gap(12.0);
+    for (name, kind, act) in [("Done", Kind::Primary, Act::Reminded(i)), ("In 10 min", Kind::Normal, Act::RemindLater(i))] {
+        let w = f.sh.measure(name, 13.0, 600, None).0.ceil() + 22.0;
+        f.add(w, |ui, r| {
+            ui.button(r.center(w, 32.0), None, name, kind, act);
+        });
+        f.gap(6.0);
+    }
+    f.gap(10.0);
+}
 /// Somebody calls.
 fn ringing(f: &mut Flow, st: &State) {
     let c = f.c;
@@ -948,6 +973,7 @@ fn said(f: &mut Flow, st: &State) {
                 note(f, st, &t.note, 330.0);
             }
         }
+        Pill::Reminder(i) => reminder(f, st, i),
         Pill::Call => ringing(f, st),
         Pill::OnCall => talking(f, st),
         Pill::Shot => {

@@ -390,9 +390,10 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle("Timer and focus", "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle("Stash", "Remembers what you copied", cfg.home.stash, |c| c.home.stash ^= true);
-            l.toggle("To do", "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle("Notifications", "", cfg.home.notifications, |c| c.home.notifications ^= true);
-            l.toggle("Calendar", "", cfg.home.calendar, |c| c.home.calendar ^= true);
+            l.section("What the clock opens");
+            l.toggle("Reminders", "What you add with a time shows up on the bar then, also during Do not disturb", cfg.home.remind, |c| c.home.remind ^= true);
+            l.toggle("To do", "", cfg.home.todo, |c| c.home.todo ^= true);
             l.section("Clocks of other places");
             for (n, x) in cfg.home.clocks.iter().enumerate() {
                 l.button(&x.name, &x.zone, "Remove", Act::Set(Rc::new(move |c| drop(c.home.clocks.remove(n)))));
@@ -524,8 +525,8 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + K", "Wireless screens"),
                 ("Win + P", "What a second screen shows"),
                 ("Win + R", "Run a command"),
-                ("Win + W", "Home, with the calendar"),
-                ("Win + Alt + D", "The same"),
+                ("Win + W", "Home"),
+                ("Win + Alt + D", "The calendar"),
                 ("Win + .", "Emoji, signs and GIFs"),
                 ("Win + Z", "Put the window into a part of the screen"),
                 ("Win + G", "At hand while playing"),

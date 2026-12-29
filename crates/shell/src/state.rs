@@ -29,6 +29,8 @@ pub enum What {
     /// Something on the desktop.
     Gadget(Gadget),
     Home,
+    /// The date and time, the calendar, and what is planned or to be done.
+    Clock,
     Start,
     Code,
     /// What was copied, to choose from.
@@ -202,14 +204,42 @@ impl Page {
 pub enum Tab {
     #[default]
     Stash,
-    Todo,
     Notes,
+}
+
+/// Something on the calendar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Planned {
+    /// Local seconds. What has no time takes the whole day.
+    pub start: i64,
+    pub end: i64,
+    pub title: String,
+    pub place: String,
+    pub from: Origin,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Calendar,
+    /// By its number among the own events, or the to-dos.
+    Own(usize),
+    Todo(usize),
+}
+impl Planned {
+    fn own(i: usize, e: &OwnEvent) -> Planned {
+        Planned { start: e.start, end: e.start, title: e.title.clone(), place: String::new(), from: Origin::Own(i) }
+    }
+    fn todo(i: usize, t: &Todo) -> Planned {
+        Planned { start: t.day.at(0), end: t.day.add(1).at(0), title: t.text.clone(), place: String::new(), from: Origin::Todo(i) }
+    }
+    pub fn all_day(&self) -> bool {
+        self.end - self.start >= 86400 || minutes(self.start) == 0 && (self.from != Origin::Calendar || self.end > self.start && minutes(self.end) == 0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
-    Todo,
+    /// Takes appointments, reminders and to-dos.
     Agenda,
     Timer,
     WifiPassword,
@@ -326,8 +356,11 @@ pub enum Act {
     NotesClear(bool),
     CopyCode,
     Day(Date),
-    Month,
     EventDelete(usize),
+    /// The user has seen that it is time.
+    Reminded(usize),
+    /// Say it again a little later.
+    RemindLater(usize),
     Field(Field),
     Submit(Field),
     Slide(Slide),
@@ -635,6 +668,8 @@ pub enum Pill {
     Volume,
     Brightness(f32),
     Toast,
+    /// It is time for this one of the own events.
+    Reminder(usize),
     Shot,
     Code,
     Timer,
@@ -811,7 +846,6 @@ pub struct State {
     // The interface itself.
     pub tab: Tab,
     pub day: Date,
-    pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -935,7 +969,6 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
-            month: false,
             drafts: Default::default(),
             field: None,
             results: vec![],
@@ -1031,6 +1064,8 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
+        } else if let Some(i) = self.due() {
+            Pill::Reminder(i)
         } else if self.recording.is_some() {
             Pill::Recording
         } else if call.is_some() {
@@ -1173,17 +1208,40 @@ impl State {
         let own = self.own.iter().filter(|e| minutes(e.start) != 0).map(|e| (e.start, e.title.as_str()));
         events.chain(own).filter(|e| (self.now - 300..=self.now + 3600).contains(&e.0)).min_by_key(|e| e.0)
     }
-    /// Events of one day, own ones included, in order: start, end, title, place, index of an own event.
-    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String, Option<usize>)> {
+    /// The first reminder that waits for an answer. One of yesterday has missed its time.
+    pub fn due(&self) -> Option<usize> {
+        let waits = |r: &i64| (self.now - 12 * 3600..=self.now).contains(r);
+        let all = self.own.iter().enumerate().filter(|_| self.cfg.home.remind).filter_map(|(i, e)| Some((e.remind.filter(waits)?, i)));
+        all.min().map(|x| x.1)
+    }
+    /// To-dos of a later day are planned for it.
+    fn later_todos(&self) -> impl Iterator<Item = (usize, &Todo)> {
+        let today = self.today();
+        self.todos.iter().enumerate().filter(move |(_, t)| self.cfg.home.todo && !t.done && t.day > today)
+    }
+    /// What is planned on one day, in order.
+    pub fn agenda(&self, day: Date) -> Vec<Planned> {
         let (a, b) = (day.at(0), day.add(1).at(0));
         let mut v: Vec<_> = self
             .events
             .iter()
             .filter(|e| e.start < b && e.end.max(e.start + 1) > a)
-            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None))
+            .map(|e| Planned { start: if e.all_day { a } else { e.start }, end: if e.all_day { b } else { e.end }, title: e.title.clone(), place: e.place.clone(), from: Origin::Calendar })
             .collect();
-        v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
-        v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
+        v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| Planned::own(i, e)));
+        v.extend(self.later_todos().filter(|(_, t)| t.day == day).map(|(i, t)| Planned::todo(i, t)));
+        v.sort_by(|a, b| a.start.cmp(&b.start).then_with(|| a.title.cmp(&b.title)));
+        v
+    }
+    /// The first things after that day.
+    pub fn upcoming(&self, day: Date, most: usize) -> Vec<Planned> {
+        let from = day.add(1).at(0);
+        let event = |e: &Event| Planned { start: e.start, end: e.end, title: e.title.clone(), place: e.place.clone(), from: Origin::Calendar };
+        let mut v: Vec<_> = self.events.iter().filter(|e| e.start >= from).map(event).collect();
+        v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= from).map(|(i, e)| Planned::own(i, e)));
+        v.extend(self.later_todos().filter(|(_, t)| t.day > day).map(|(i, t)| Planned::todo(i, t)));
+        v.sort_by(|a, b| a.start.cmp(&b.start).then_with(|| a.title.cmp(&b.title)));
+        v.truncate(most);
         v
     }
     /// Which icons of the notification area belong to programs in the background.
@@ -1286,7 +1344,7 @@ mod tests {
         st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {
             let v = st.agenda(day);
-            assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
+            assert_eq!((v.len(), v[0].start, v[0].end), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
     }
@@ -1312,10 +1370,47 @@ mod tests {
         assert!(!st.lets_through(&mail));
     }
     #[test]
+    fn a_reminder_waits_for_an_answer() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true });
+        let d = Date::new(2026, 12, 24);
+        let own = |title: &str, start| OwnEvent { title: title.into(), start, remind: Some(start) };
+        st.own = vec![own("Second", d.at(905)), own("First", d.at(900))];
+        st.now = d.at(899);
+        assert_eq!((st.due(), st.pill()), (None, Pill::Next(d.at(900), "First".into())));
+        st.now = d.at(910);
+        assert_eq!(st.pill(), Pill::Reminder(1));
+        st.own[1].remind = None;
+        assert_eq!(st.pill(), Pill::Reminder(0));
+        st.cfg.home.remind = false;
+        assert_eq!(st.due(), None);
+        st.cfg.home.remind = true;
+        st.now = d.add(1).at(600);
+        assert_eq!(st.due(), None, "too late to be of use");
+    }
+    #[test]
+    fn what_comes_after_a_day() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true });
+        let d = Date::new(2026, 12, 24);
+        st.now = d.at(600);
+        st.events = [("Today", 0, 700), ("Party", 1, 1200), ("Trip", 9, 480)].map(|(t, n, m)| Event { title: t.into(), place: String::new(), start: d.add(n).at(m), end: d.add(n).at(m + 60), all_day: false }).to_vec();
+        st.own = vec![OwnEvent { title: "Dentist".into(), start: d.add(2).at(540), remind: None }];
+        let todo = |t: &str, n, done| Todo { text: t.into(), done, day: d.add(n) };
+        st.todos = vec![todo("Milk", 0, false), todo("Pack", 2, false), todo("Done", 2, true)];
+        let names = |v: Vec<Planned>| v.into_iter().map(|p| p.title).collect::<Vec<_>>();
+        assert_eq!(names(st.upcoming(d, 9)), ["Party", "Pack", "Dentist", "Trip"]);
+        assert_eq!(names(st.upcoming(d.add(2), 9)), ["Trip"]);
+        assert_eq!(st.upcoming(d, 2).len(), 2);
+        // One of today is among the to-dos already.
+        assert_eq!(names(st.agenda(d)), ["Today"]);
+        assert_eq!(names(st.agenda(d.add(2))), ["Pack", "Dentist"]);
+        st.cfg.home.todo = false;
+        assert_eq!(names(st.agenda(d.add(2))), ["Dentist"]);
+    }
+    #[test]
     fn the_pill_shows_events_of_your_own() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true });
         let d = Date::new(2026, 12, 24);
-        let own = |title: &str, start| OwnEvent { title: title.into(), start };
+        let own = |title: &str, start| OwnEvent { title: title.into(), start, remind: None };
         st.now = d.at(14 * 60 + 30);
         st.own = vec![own("Later", d.at(16 * 60)), own("Dentist", d.at(15 * 60))];
         assert_eq!(st.pill(), Pill::Next(d.at(15 * 60), "Dentist".into()));

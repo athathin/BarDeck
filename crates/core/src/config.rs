@@ -306,9 +306,11 @@ pub struct Home {
     pub episodes: bool,
     pub timer: bool,
     pub stash: bool,
+    /// In the panel of the clock, as is the next one.
     pub todo: bool,
+    /// Say when something the user added begins.
+    pub remind: bool,
     pub notifications: bool,
-    pub calendar: bool,
     pub focus_minutes: i64,
     /// The time in other places.
     pub clocks: Vec<City>,
@@ -585,7 +587,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { levels: true, media: true, netflix: false, episodes: false, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, clocks: vec![] }
+        Self { levels: true, media: true, netflix: false, episodes: false, timer: true, stash: true, todo: true, remind: true, notifications: true, focus_minutes: 25, clocks: vec![] }
     }
 }
 impl Default for WeatherCfg {
@@ -656,11 +658,7 @@ impl Config {
     }
     /// The calendars to fetch.
     pub fn calendars(&self) -> &[String] {
-        if self.home.calendar {
-            &self.feeds.calendars
-        } else {
-            &[]
-        }
+        &self.feeds.calendars
     }
     /// The GitHub account to ask about; empty for none.
     pub fn github(&self) -> &str {
@@ -767,8 +765,6 @@ mod tests {
         assert_eq!((c.calendars().len(), c.github()), (1, ""), "the island is not on the bar");
         c.bar.order.push(Island::Github);
         assert_eq!(c.github(), "me");
-        c.home.calendar = false;
-        assert!(c.calendars().is_empty());
         assert!(c.wants_notes() && c.wants_limits());
         (c.home.notifications, c.alerts.in_pill) = (false, false);
         assert!(c.wants_notes(), "login codes come from them");

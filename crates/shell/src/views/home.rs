@@ -1,12 +1,12 @@
-//! The pill's main panel: music, timer, things kept, the day.
+//! The pill's main panel: what goes on now. Music, timer, things kept and notifications.
 use super::bar::{greeting, music_color};
 use super::quick::{levels, sliders, LEVEL};
 use crate::state::*;
 use crate::ui::*;
 use bardeck_compose::Align;
-use bardeck_core::date::{clock, countdown, minutes};
+use bardeck_core::date::{countdown, minutes};
 use bardeck_core::stash::StashKind;
-use bardeck_core::words::{long_date, month, weekday_short};
+use bardeck_core::words::long_date;
 use bardeck_core::{rect, Rect};
 
 const W: f32 = 456.0;
@@ -17,86 +17,52 @@ const GAP: f32 = 6.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [(h.stash, Tab::Stash), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }
-fn weeks(st: &State) -> usize {
-    if !st.month {
-        return 1;
-    }
-    let first = bardeck_core::date::Date::new(st.day.y, st.day.m, 1);
-    let start = first.week_start(st.cfg.general.week_starts_monday);
-    ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
-}
 /// The song, and the air below it.
 const SONG: f32 = 116.0 + 10.0;
 /// The tabs, and the air around their list.
 const TABS: f32 = 36.0 + 10.0 + 10.0;
-/// A day of the calendar, and something planned on it.
-const DAY: f32 = 40.0;
-/// The shortest list worth showing, under a whole month.
+/// The shortest list worth showing, on a small screen.
 const SHORT: f32 = 100.0;
-/// The shortest list that makes room for more of what is planned.
-const FAIR: f32 = 146.0;
 /// The longest list of notifications before it scrolls.
 const LONG: f32 = 2.0 * LIST;
 
 /// Who gets how much of the panel.
 struct Plan {
     height: f32,
-    /// The list under the tabs; there may be none, or no room for one.
-    list: Option<f32>,
-    /// What is planned on the chosen day.
-    agenda: f32,
+    /// The list under the tabs, if there are any.
+    list: f32,
     /// The place of the song says that nothing is playing, because no list can use it.
     idle: bool,
 }
-/// The panel is as tall as its parts in the settings, whatever goes on in them: what a song or the calendar does not
-/// need goes to the list. Only notifications make it taller.
+/// The panel is as tall as its parts in the settings, whatever goes on in them: what a song does not need goes to the
+/// list. Only notifications make it taller.
 fn plan(st: &State, ctx: Ctx) -> Plan {
     let h = &st.cfg.home;
-    let tab = tab(st);
-    let mut fixed = PAD + 50.0 + 12.0;
+    let (tab, playing) = (tab(st), st.visible_track().is_some());
+    // The air below the last part is that of the edge.
+    let mut fixed = PAD + 50.0 + 12.0 + PAD - 10.0;
     if h.levels {
         fixed += levels(st, ctx) * (LEVEL + GAP) + GAP;
     }
     if h.timer {
         fixed += 52.0 + 10.0;
     }
-    if !st.clocks.is_empty() {
-        fixed += super::around::CLOCKS + 10.0;
-    }
-    if h.calendar {
-        fixed += 34.0 + 22.0 + 8.0 + 8.0 + 40.0 + PAD - 4.0;
-    }
-    let days = if h.calendar { weeks(st) as f32 * DAY } else { 0.0 };
-    let one = if h.calendar { DAY } else { 0.0 };
-    let song = if h.media { SONG } else { 0.0 };
-    let idle = tab.is_none() && h.media && st.visible_track().is_none();
-    let playing = if idle || st.visible_track().is_some() { SONG } else { 0.0 };
-
-    let usual = fixed + song + if tab.is_some() { TABS + LIST + 2.0 * one } else { 3.0 * one };
-    // Without a list there is nothing a month could take its room from.
-    let mut height = usual.max(fixed + playing + days + one).min(crate::layout::room(st, ctx));
-    let free = height - fixed - playing;
-    let list = |agenda: f32| free - days - agenda - TABS;
-    // A month is measured by its longest, so that the list does not come and go from one to the next.
-    if tab.is_none() || st.month && h.calendar && free - 6.0 * DAY - DAY - TABS < SHORT {
-        return Plan { height, list: None, agenda: (free - days).max(one), idle };
-    }
-    let planned = if h.calendar { st.agenda(st.day).len().clamp(1, 4) } else { 0 };
-    let agenda = (2..=planned).map(|n| n as f32 * DAY).take_while(|a| list(*a) >= FAIR).last().unwrap_or(one);
-    let mut rows = list(agenda).max(SHORT);
+    let room = crate::layout::room(st, ctx);
+    let mut height = (fixed + if h.media { SONG } else { 0.0 } + if tab.is_some() { TABS + LIST } else { 0.0 }).min(room);
+    let mut list = (height - fixed - TABS - if playing { SONG } else { 0.0 }).max(SHORT);
     if tab == Some(Tab::Notes) && st.unread() > 0 {
-        let more = (notes_height(st).min(LONG) - rows).min(crate::layout::room(st, ctx) - height).max(0.0);
-        rows += more;
+        let more = (notes_height(st).min(LONG) - list).min(room - height).max(0.0);
+        list += more;
         height += more;
     }
-    Plan { height, list: Some(rows), agenda, idle }
+    Plan { height, list, idle: tab.is_none() && h.media && !playing }
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -140,13 +106,12 @@ pub fn draw(ui: &mut Ui) {
         timer(ui, a.cut_top(52.0));
         a.cut_top(10.0);
     }
-    if let (Some(on), Some(height)) = (tab(st), plan.list) {
+    if let Some(on) = tab(st) {
         let items: Vec<_> = tabs(st)
             .into_iter()
             .map(|t| {
                 let (name, n) = match t {
                     Tab::Stash => ("Stash", 0),
-                    Tab::Todo => ("To do", st.todos.iter().filter(|t| !t.done).count()),
                     Tab::Notes => ("Notifications", st.unread()),
                 };
                 (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
@@ -154,43 +119,26 @@ pub fn draw(ui: &mut Ui) {
             .collect();
         let part = match on {
             Tab::Stash => Part::Stash,
-            Tab::Todo => Part::Home,
             Tab::Notes => Part::Notes,
         };
-        ui.zone(rect(a.x, a.y, a.w, 46.0 + height), part);
+        ui.zone(rect(a.x, a.y, a.w, 46.0 + plan.list), part);
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
-        let mut list = a.cut_top(height);
+        let list = a.cut_top(plan.list);
         a.cut_top(10.0);
-        if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, "Add a to-do", Some(g::ADD), 13.0);
-            list.cut_bottom(6.0);
-        }
         let rows = rows(st, on);
         if rows == 0 {
             match on {
                 Tab::Stash => ui.empty(list, g::STASH, "Nothing here yet", "What you copy waits here for you"),
-                Tab::Todo => ui.empty(list, g::TODO, "All done", "Write down what you must not forget"),
                 Tab::Notes => no_notes(ui, list),
             }
         } else {
             let h = match on {
                 Tab::Notes => notes_height(st),
                 Tab::Stash => rows as f32 * row_height(on) + 34.0,
-                Tab::Todo => rows as f32 * row_height(on),
             };
             ui.out.body = Some((list, h));
         }
-    }
-    if !st.clocks.is_empty() {
-        let r = a.cut_top(super::around::CLOCKS);
-        ui.zone(r, Part::Clock);
-        super::around::clocks(ui, r);
-        a.cut_top(10.0);
-    }
-    if h.calendar {
-        ui.zone(a, Part::Clock);
-        calendar(ui, a, plan.agenda);
     }
 }
 
@@ -322,7 +270,7 @@ pub fn no_notes(ui: &mut Ui, a: Rect) {
     }
 }
 /// The place of a round button at the end of a row: as far from the edge as from above and below, within reason.
-fn tail(r: &mut Rect, size: f32) -> Rect {
+pub fn tail(r: &mut Rect, size: f32) -> Rect {
     r.cut_right(((r.h - size) / 2.0 - 1.0).clamp(4.0, 8.0));
     let b = r.cut_right(size).center(size, size);
     r.cut_right(6.0);
@@ -331,14 +279,12 @@ fn tail(r: &mut Rect, size: f32) -> Rect {
 fn rows(st: &State, t: Tab) -> usize {
     match t {
         Tab::Stash => st.stash.items.len(),
-        Tab::Todo => st.todos.len(),
         Tab::Notes => st.unread(),
     }
 }
 fn row_height(t: Tab) -> f32 {
     match t {
         Tab::Stash => 46.0,
-        Tab::Todo => 36.0,
         Tab::Notes => NOTE,
     }
 }
@@ -387,25 +333,6 @@ pub fn body(ui: &mut Ui) {
             let [more, clear] = a.center(a.w.min(340.0), 28.0).columns(2, 8.0)[..] else { return };
             ui.button(more, None, "Show everything", Kind::Quiet, Act::Open(What::Clips));
             ui.button(clear, None, "Clear everything", Kind::Quiet, Act::StashClear);
-        }
-        Tab::Todo => {
-            for (i, t) in st.todos.iter().enumerate() {
-                let mut r = a.cut_top(h);
-                let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
-                let s = ui.spot(hit, &t.text, 8.0, Act::TodoDone(i));
-                s.role = Role::Toggle(t.done);
-                r.cut_left(8.0);
-                let b = r.cut_left(20.0).center(18.0, 18.0);
-                if t.done {
-                    ui.p.fill(b, 6.0, c.accent);
-                    ui.p.icon(g::CHECK, b, 11.0, c.on_accent);
-                } else {
-                    ui.p.stroke(b, 6.0, 1.6, c.faint);
-                }
-                r.cut_left(10.0);
-                ui.icon_button(tail(&mut r, 26.0), g::CLOSE, "Delete", Act::TodoDelete(i));
-                ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
-            }
         }
         Tab::Notes => {
             notes(ui, a);
@@ -465,92 +392,9 @@ pub fn note(ui: &mut Ui, n: &bardeck_platform::notify::Note, mut below: Rect) {
     ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), bardeck_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
 }
 
-fn calendar(ui: &mut Ui, mut a: Rect, room: f32) {
-    let (st, c) = (ui.st, ui.c);
-    let monday = st.cfg.general.week_starts_monday;
-    let today = st.today();
-    let mut head = a.cut_top(34.0);
-    let step = |n: i64| Act::Day(if st.month { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
-    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, "Later", step(1));
-    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, "Earlier", step(-1));
-    if st.day != today {
-        ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, "Today", Kind::Normal, Act::Day(today));
-    }
-    let title = format!("{} {}", month(st.day.m), st.day.y);
-    let w = ui.p.measure(&title, 14.0, 600) + 24.0;
-    let mut t = head.cut_left(w);
-    ui.spot(t.inset(-8.0, 3.0), "Whole month", 8.0, Act::Month).role = Role::Toggle(st.month);
-    ui.p.icon(g::DOWN, t.cut_right(12.0), 10.0, c.dim);
-    ui.text(&title, t, 14.0, 600, c.text);
-
-    let first = if st.month { bardeck_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
-    let names = a.cut_top(22.0).columns(7, 4.0);
-    for (i, r) in names.into_iter().enumerate() {
-        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
-    }
-    for week in 0..weeks(st) {
-        for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
-            let d = first.add((week * 7 + i) as i64);
-            let on = d == st.day;
-            let q = r.center(36.0, 36.0);
-            if on {
-                ui.p.fill(q, 8.0, c.accent);
-            } else if d == today {
-                ui.p.stroke(q, 8.0, 1.5, c.accent);
-            }
-            let col = if on {
-                c.on_accent
-            } else if st.month && d.m != st.day.m {
-                c.faint
-            } else {
-                c.text
-            };
-            ui.center(&d.d.to_string(), q, 13.5, 600, col);
-            for k in 0..st.agenda(d).len().min(3) {
-                let n = st.agenda(d).len().min(3) as f32;
-                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 5.0, 1.7, if on { c.on_accent } else { c.accent });
-            }
-            ui.spot(q, &long_date(d), 8.0, Act::Day(d)).role = Role::Radio(on);
-        }
-    }
-    a.cut_top(8.0);
-    // The field below stays where it is, however much is planned.
-    let (mut day, mut below) = (a.cut_top(room), a);
-    let list = st.agenda(st.day);
-    let fit = ((room / DAY) as usize).clamp(1, 4);
-    if list.is_empty() {
-        ui.text("Nothing planned", day.cut_top(DAY).inset(4.0, 0.0), 13.0, 400, c.dim);
-    }
-    for (i, (start, end, title, place, own)) in list.iter().take(fit).enumerate() {
-        let mut r = day.cut_top(DAY).inset(0.0, 2.0);
-        ui.p.fill(r, 8.0, c.card);
-        let all_day = end - start >= 86400 || minutes(*start) == 0 && (own.is_some() || end > start && minutes(*end) == 0);
-        let past = if all_day { st.day < today } else { *end.max(start) < st.now };
-        ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
-        r.cut_left(18.0);
-        let when = if all_day { "All day".to_string() } else { clock(minutes(*start), st.h24()) };
-        ui.text(&when, r.cut_left(62.0), 12.5, 600, c.dim);
-        if let Some(k) = own {
-            ui.icon_button(tail(&mut r, 26.0), g::CLOSE, "Delete", Act::EventDelete(*k));
-        }
-        if i + 1 == fit && list.len() > fit {
-            ui.right(&format!("+{}", list.len() - fit), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
-        }
-        let w = ui.p.measure(title, 13.0, 400).min(r.w);
-        ui.text(title, r, 13.0, 400, if past { c.dim } else { c.text });
-        if !place.is_empty() && r.w - w > 60.0 {
-            ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), 12.0, 400, c.faint);
-        }
-    }
-    below.cut_top(8.0);
-    let hint = if st.day == today { "Add to today: lunch 13:00" } else { "Add to this day: lunch 13:00" };
-    ui.field(below.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bardeck_core::ics::Event;
 
     fn screen() -> (State, Ctx) {
         let look = bardeck_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true };
@@ -565,19 +409,19 @@ mod tests {
     fn the_panel_keeps_its_size() {
         let (mut st, ctx) = screen();
         let usual = size(&st, ctx);
-        for month in [false, true] {
-            for track in [None, song()] {
-                for planned in 0..6 {
-                    for tab in [Tab::Stash, Tab::Todo, Tab::Notes] {
-                        (st.month, st.track, st.tab) = (month, track.clone(), tab);
-                        st.events = (0..planned).map(|i| Event { title: "x".into(), place: String::new(), start: st.day.at(600 + i), end: st.day.at(660 + i), all_day: false }).collect();
-                        assert_eq!(size(&st, ctx), usual, "month {month}, song {}, {planned} planned, {tab:?}", track.is_some());
-                        let p = plan(&st, ctx);
-                        assert!(p.agenda >= DAY && p.list.is_none_or(|l| l >= SHORT), "{:?} {}", p.list, p.agenda);
-                    }
-                }
+        for track in [None, song()] {
+            for tab in [Tab::Stash, Tab::Notes] {
+                (st.track, st.tab) = (track.clone(), tab);
+                assert_eq!(size(&st, ctx), usual, "song {}, {tab:?}", track.is_some());
+                assert!(plan(&st, ctx).list >= LIST);
             }
         }
+        // Without a list too.
+        (st.cfg.home.stash, st.cfg.home.notifications, st.track) = (false, false, None);
+        let usual = size(&st, ctx);
+        assert!(plan(&st, ctx).idle);
+        st.track = song();
+        assert_eq!(size(&st, ctx), usual);
     }
     #[test]
     fn only_notifications_make_it_taller() {

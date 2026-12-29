@@ -2,6 +2,7 @@
 pub mod around;
 pub mod bar;
 pub mod clips;
+pub mod clock;
 pub mod colour;
 pub mod deck;
 pub mod emoji;
@@ -71,6 +72,7 @@ pub mod topic {
 pub fn title(st: &State, w: &What) -> String {
     match w {
         What::Home => "Home".into(),
+        What::Clock => "Calendar".into(),
         What::Start => "Start".into(),
         What::Code => "Login code".into(),
         What::Clips => "Clipboard".into(),
@@ -132,7 +134,8 @@ pub fn topics(w: &What) -> u32 {
         What::Update => UPDATE | VIEW,
         What::Quick(Quick::Power) => POWER | STATS | ICONS | DECK | VIEW,
         What::Widget(_) => VIEW,
-        What::Home => MEDIA | SOUND | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW,
+        What::Home => MEDIA | SOUND | TIMER | NOTES | ICONS | CLOCK | LISTS | EDIT | VIEW,
+        What::Clock => SECOND | CLOCK | AGENDA | LISTS | DECK | EDIT | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -154,8 +157,7 @@ pub fn topics(w: &What) -> u32 {
     }
 }
 
-/// What a surface is, in two parts: the panel around the list, and the list in it. The month
-/// in Home is in neither: opening it only makes the panel taller, painted in place.
+/// What a surface is, in two parts: the panel around the list, and the list in it.
 pub struct Key {
     shell: String,
     content: String,
@@ -201,6 +203,7 @@ pub fn key(st: &State, w: &What) -> Key {
         }
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
+        What::Clock => ("clock".into(), format!("{:?}", st.day)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         What::Emoji => ("emoji".into(), format!("{}", st.emoji.group)),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.renewal.stage)), String::new()),
@@ -219,6 +222,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Gadget(g) => gadgets::size(st, *g),
         What::Home => home::size(st, ctx),
+        What::Clock => clock::size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(st, ctx),
@@ -271,6 +275,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Island(i) => bar::draw(ui, *i),
         What::Gadget(g) => gadgets::draw(ui, *g),
         What::Home => home::draw(ui),
+        What::Clock => clock::draw(ui),
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
@@ -307,6 +312,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
+        What::Clock => clock::body(ui),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),
         What::Emoji => emoji::body(ui),
@@ -330,11 +336,13 @@ mod tests {
         let look = bardeck_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true };
         let mut st = State::new(Default::default(), look);
         let home = key(&st, &What::Home);
-        st.tab = Tab::Todo;
-        let todo = key(&st, &What::Home);
-        assert_eq!(change(&home, &todo), Change::Content);
-        st.month = true;
-        assert_eq!(change(&todo, &key(&st, &What::Home)), Change::InPlace);
+        st.tab = Tab::Notes;
+        let notes = key(&st, &What::Home);
+        assert_eq!(change(&home, &notes), Change::Content);
+        assert_eq!(change(&notes, &key(&st, &What::Home)), Change::InPlace);
+        let today = key(&st, &What::Clock);
+        st.day = st.day.add(1);
+        assert_eq!(change(&today, &key(&st, &What::Clock)), Change::Content);
         assert_eq!(change(&key(&st, &What::Settings(Page::General)), &key(&st, &What::Settings(Page::Look))), Change::Content);
         let clips = key(&st, &What::Clips);
         st.sort = bardeck_core::stash::Sort::Pictures;

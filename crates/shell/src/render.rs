@@ -82,14 +82,25 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
-        "month" => {
-            st.month = true;
-            st.tab = Tab::Todo;
+        "home-quiet" => {
+            st.track = None;
             What::Home
         }
-        "home-quiet" | "month-quiet" => {
-            (st.track, st.month) = (None, name == "month-quiet");
-            What::Home
+        "calendar" => What::Clock,
+        "calendar-empty" => {
+            (st.events, st.own, st.todos) = (vec![], vec![], vec![]);
+            What::Clock
+        }
+        "calendar-later" => {
+            st.day = st.day.add(2);
+            st.todos[0].day = st.day;
+            What::Clock
+        }
+        "calendar-reminder" | "pill-reminder" => {
+            let start = st.now - 60;
+            st.own[0] = OwnEvent { title: "Call mum".into(), start, remind: Some(start) };
+            (st.track, st.code) = (None, None);
+            if name.starts_with("pill") { What::Island(Island::Pill) } else { What::Clock }
         }
         "notes" | "notes-many" => {
             if name == "notes-many" {
@@ -332,7 +343,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "clocks" => {
             st.clocks = vec![("New York".into(), -7 * 3600), ("Tokyo".into(), 8 * 3600)];
-            What::Home
+            What::Clock
         }
         "city" => {
             st.zones = os::util::zones();
@@ -877,7 +888,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
-    st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
+    st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30), remind: Some(day.at(17 * 60 + 30)) }];
     st.weather = Some(Weather {
         temp: 17.0,
         feels: 15.4,

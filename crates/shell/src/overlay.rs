@@ -65,7 +65,7 @@ pub fn belongs_to(w: &What) -> Option<Island> {
     match w {
         What::Start => Some(Island::Apps),
         What::Home | What::Code | What::Clips | What::Emoji | What::Run | What::Snap | What::Game | What::Voice | What::Shot | What::Groups | What::Colour | What::Update => Some(Island::Pill),
-        What::Quick(_) | What::Weather => Some(Island::Status),
+        What::Quick(_) | What::Weather | What::Clock => Some(Island::Status),
         What::Widget(i) => Some(*i),
         _ => None,
     }

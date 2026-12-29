@@ -229,6 +229,8 @@ pub struct App {
     pub switch_cursor: Option<(i32, i32)>,
     /// Where on the loudspeaker the wheel began to turn, and when it last did.
     pub louder: Option<(isize, f32, f32, Instant)>,
+    /// Up to when reminders have been announced, in local seconds.
+    pub reminded: i64,
     /// Parts of a wheel step not used yet.
     pub turned: i32,
     pub grab: crate::input::Grab,
@@ -344,6 +346,10 @@ impl App {
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
+        // Those of a version without reminders. Whatever has been answered is not in the future.
+        for e in st.own.iter_mut().filter(|e| e.start > st.now && e.remind.is_none() && e.start.rem_euclid(86400) != 0) {
+            e.remind = Some(e.start);
+        }
         st.groups = store::load(&file("groups.json"));
         st.colours = store::load(&file("colours.json"));
         if let Some(c) = st.colours.first().and_then(|h| bardeck_core::color::Color::parse(h)) {
@@ -394,6 +400,7 @@ impl App {
             switch_cursor: None,
             key_used: false,
             louder: None,
+            reminded: util::local_now(),
             turned: 0,
             grab: crate::input::Grab::None,
             focus_tray: false,
@@ -661,6 +668,7 @@ impl App {
                 self.screen_time();
                 self.deck();
                 self.wake_notes();
+                self.remind();
                 self.clocks();
                 self.st.update = util::restart_wanted();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
@@ -1948,7 +1956,7 @@ impl App {
             || st.spoken.as_ref().is_some_and(|s| s.1 > now)
             || st.volume_until.or(st.bright.map(|b| b.1)).is_some_and(|t| t > now)
             || st.toast.as_ref().is_some_and(|t| t.until > now && self.may_show(full, t))
-            || !full && (shot || code)
+            || !full && (shot || code || matches!(st.pill(), Pill::Reminder(_)))
     }
     /// Only a few notifications may be shown over a window that is full screen, if any.
     fn may_show(&self, full: bool, t: &Toast) -> bool {
@@ -2235,8 +2243,12 @@ impl App {
                 self.later(Tick::Stats, 0);
             }
             What::Voice => self.listen(),
-            What::Home => {
+            What::Clock => {
+                self.st.now = util::local_now();
                 self.st.day = self.st.today();
+                self.deck();
+            }
+            What::Home => {
                 self.st.now = util::local_now();
                 self.deck();
                 if self.st.cfg.home.levels {
@@ -2856,6 +2868,21 @@ impl App {
         }
     }
 
+    /// Say what has become due since the last look. The pill shows it by itself.
+    fn remind(&mut self) {
+        let (from, to) = (std::mem::replace(&mut self.reminded, self.st.now), self.st.now);
+        let due = |e: &&bardeck_core::store::OwnEvent| e.remind.is_some_and(|t| t > from && t <= to);
+        let words: Vec<_> = self.st.own.iter().filter(due).map(|e| e.title.clone()).collect();
+        if words.is_empty() || !self.st.cfg.home.remind {
+            return;
+        }
+        if !self.quiet() {
+            unsafe {
+                let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
+            }
+        }
+        crate::uia::announce(self, &words.join(", "));
+    }
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
         unsafe {

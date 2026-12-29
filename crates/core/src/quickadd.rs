@@ -129,6 +129,39 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
     (!title.is_empty()).then_some(Entry { title, day, minutes })
 }
 
+/// The same for the one field that takes everything, where "remind me 18:00 call mum" and "remind me in 20 minutes to
+/// stretch" work too. `now`: local seconds. A reminder for a time that has passed today is meant for tomorrow.
+pub fn wish(text: &str, now: i64) -> Option<Entry> {
+    let today = Date::of(now);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let is = |i: usize, all: &[&str]| words.get(i).is_some_and(|w| all.contains(&w.to_lowercase().as_str()));
+    if !(is(0, &["remind"]) && is(1, &["me"])) {
+        return parse(text, today);
+    }
+    let bare = |w: &[&str]| {
+        let skip = w.first().is_some_and(|f| ["to", "about", "of", "that"].contains(&f.to_lowercase().as_str())) as usize;
+        w[skip..].join(" ")
+    };
+    // "in 20 minutes", "in 2h": before what it is about or after it.
+    for at in 2..words.len() {
+        for n in [2, 1] {
+            let Some(length) = words.get(at + 1..at + 1 + n).filter(|_| is(at, &["in"])) else { continue };
+            let length = length.join(" ");
+            let Some(secs) = duration(&length).filter(|_| length.contains(char::is_alphabetic)) else { continue };
+            let title = if at == 2 { bare(&words[at + 1 + n..]) } else { bare(&[&words[2..at], &words[at + 1 + n..]].concat()) };
+            // The minute that begins then or right after.
+            let due = (now + secs + 59).div_euclid(60) * 60;
+            return (!title.is_empty()).then(|| Entry { title: crate::words::capital(&title), day: Date::of(due), minutes: Some(crate::date::minutes(due)) });
+        }
+    }
+    let mut e = parse(&bare(&words[2..]), today)?;
+    e.title = crate::words::capital(&bare(&e.title.split_whitespace().collect::<Vec<_>>()));
+    if e.day == today && e.minutes.is_some_and(|m| today.at(m) <= now) {
+        e.day = today.add(1);
+    }
+    (!e.title.is_empty()).then_some(e)
+}
+
 fn joiner(w: &str) -> bool {
     ["at", "on", "o", "w", "we", "na", "@"].contains(&w.to_lowercase().as_str())
 }
@@ -210,6 +243,27 @@ mod tests {
         assert_eq!(p("Buy 2 tickets"), Some(("Buy 2 tickets".into(), t, None)));
         assert_eq!(p("15:00"), None);
         assert_eq!(p("  "), None);
+    }
+    #[test]
+    fn reminders() {
+        let t = Date::new(2026, 12, 24); // Thursday
+        let p = |s: &str| wish(s, t.at(600) + 10).map(|e| (e.title, e.day, e.minutes));
+        let call = |day: Date, m: i64| Some(("Call mum".to_string(), day, Some(m)));
+        assert_eq!(p("remind me 18:00 call mum"), call(t, 1080));
+        assert_eq!(p("Remind me to call mum at 6pm"), call(t, 1080));
+        assert_eq!(p("remind me at 18:00 to call mum"), call(t, 1080));
+        assert_eq!(p("remind me to call mum tomorrow 9:00"), call(t.add(1), 540));
+        // That was an hour ago.
+        assert_eq!(p("remind me 9:00 call mum"), call(t.add(1), 540));
+        assert_eq!(p("remind me in 20 minutes to call mum"), call(t, 621));
+        assert_eq!(p("remind me to call mum in 2h"), call(t, 721));
+        assert_eq!(p("remind me in 15 hours to call mum"), call(t.add(1), 61));
+        assert_eq!(p("remind me to put 2 eggs in 1 bowl"), Some(("Put 2 eggs in 1 bowl".into(), t, None)));
+        assert_eq!(p("remind me"), None);
+        assert_eq!(p("remind me 18:00"), None);
+        // Everything else is as before, a time that has passed too.
+        assert_eq!(p("lunch 9:00"), Some(("lunch".into(), t, Some(540))));
+        assert_eq!(p("buy milk"), Some(("buy milk".into(), t, None)));
     }
     #[test]
     fn a_price_is_not_a_time() {

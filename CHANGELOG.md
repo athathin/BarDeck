@@ -7,11 +7,14 @@ What changed in each version of BarDeck. The newest version is always on the
 
 Changed:
 - The middle part of the bar always has the same width, whether it shows a greeting, music, the volume, a timer or the next appointment, so the rest of the bar stands still. Only notifications and calls make it wider. Long titles of songs scroll.
-- The home panel keeps one size, whether music plays or not and however much is planned. The list of copied things, to-dos or notifications uses the room that is left, and steps aside for a whole month while music plays. Only notifications make the panel taller, when there are more than fit.
+- The clock has a panel of its own, no longer the home panel again: the date and time, the whole month, what is planned on the chosen day, what comes up after it, and your to-dos. One field takes everything: "lunch 13:00", "buy milk" or "remind me 18:00 call mum". Win+Alt+D opens it.
+- The home panel is about what goes on now: brightness and volume, music, timer, copied things and notifications. The calendar and the to-dos moved to the clock.
+- The home panel keeps one size, whether music plays or not. Only notifications make it taller, when there are more than fit.
 - The mouse wheel changes the volume only over the loudspeaker on the bar, and no longer over the clock, the music or the rest of the island.
 - Only the menus of Windows itself are shown in BarDeck's look: the desktop, files, and the tray icons that belong to Windows. Every other program shows its own menu, because many draw it themselves and it could never be the same for all.
 
 New:
+- Reminders: what you add with a time shows up on the bar when it is time, and stays until you choose "Done" or "In 10 min". "Remind me in 20 minutes to…" works too. Reminders of PlanDeck still come from PlanDeck. To switch them off: Settings › Home panel.
 - "Full menu at once" (Settings › Appearance): a right click on the desktop or a file opens the full menu in BarDeck's look, without the short menu of Windows 11 and its "Show more options". Off until you switch it on, and it works once Explorer has started again.
 - The desktop's menu has everything in one place: first what the menu of Windows 11 has, in its order and with its icons, then what programs added to the full one. Commands that apps have only in the menu of Windows 11, like PowerRename, are there too.
 

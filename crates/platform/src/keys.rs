@@ -38,6 +38,7 @@ pub enum Key {
     Run,
     /// Win+W, and Win+Alt+D: the home panel, with its calendar.
     Home,
+    Calendar,
     /// Win+. and Win+;: emoji and signs.
     Emoji,
     /// Win+Space: the next language of the keyboard; with Shift the one before.
@@ -345,7 +346,7 @@ impl Machine {
             }
             if self.alt && !ctrl && !self.shift && v == VK_D && on.win {
                 (self.kept, self.alt_kept) = (true, true);
-                return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Home) };
+                return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Calendar) };
             }
             if !self.alt && !ctrl {
                 let k = match vk {
@@ -950,7 +951,7 @@ mod tests {
     fn the_calendar_and_a_switcher_that_stays() {
         const CTRL: u16 = VK_LCONTROL.0;
         let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (ALT, true), (VK_D.0, true), (VK_D.0, false), (ALT, false), (LWIN, false)]);
-        assert_eq!((v[2].key, v[2].swallow, v[4].mask, v[5].key), (Some(Key::Home), true, true, None));
+        assert_eq!((v[2].key, v[2].swallow, v[4].mask, v[5].key), (Some(Key::Calendar), true, true, None));
         let v = run(&mut Machine::default(), &ALL, &[(CTRL, true), (ALT, true), (TAB, true), (TAB, false), (ALT, false), (CTRL, false)]);
         assert_eq!((v[2].key, v[2].swallow, v[4].key, v[4].mask), (Some(Key::Overview), true, None, true));
     }

@@ -21,7 +21,7 @@ BarDeck takes the place of the Windows 11 taskbar, the Start menu, Alt+Tab and t
 
 | Feature | Preview |
 | :-- | :-- |
-| **The bar and its panels**<br>Quick settings, the home panel with music, timer, copied things and calendar, and Start with search. | <a href="docs/images/dark.jpg"><img src="docs/images/dark.jpg" width="460" alt="The bar and its panels"></a> |
+| **The bar and its panels**<br>Quick settings, the home panel with music, timer and copied things, the calendar with reminders and to-dos, and Start with search. | <a href="docs/images/dark.jpg"><img src="docs/images/dark.jpg" width="460" alt="The bar and its panels"></a> |
 | **Light theme**<br>The same in light, with the weather open. The accent can be yours or follow the wallpaper. | <a href="docs/images/light.jpg"><img src="docs/images/light.jpg" width="460" alt="Light theme"></a> |
 | **Clipboard and colour picker**<br>Win+V with pictures you can see, and any colour on the screen in sixteen kinds of code. | <a href="docs/images/clipboard.jpg"><img src="docs/images/clipboard.jpg" width="460" alt="Clipboard and colour picker"></a> |
 

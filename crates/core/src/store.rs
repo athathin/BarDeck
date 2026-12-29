@@ -88,6 +88,9 @@ pub struct Todo {
 pub struct OwnEvent {
     pub title: String,
     pub start: i64,
+    /// When to say so, in local seconds. It stays until that is answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remind: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
