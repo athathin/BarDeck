@@ -1,11 +1,11 @@
 //! The right-click menus of Windows and of the programs that belong to it, for showing them in our look. The real menu stays open, out of sight: it
 //! has the keyboard, fills its second menus when they open, and does what is chosen. Only menus Windows itself draws
 //! can be read, and one with a line that cannot be read is left as it is.
-use crate::clicks;
 use crate::image::{from_hbitmap, Pixels};
 use crate::util::{hwnd, id, process_path, text, thread};
 use crate::wins::pid;
 use crate::Post;
+use crate::{clicks, commands};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::channel;
@@ -20,6 +20,17 @@ use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+/// Lines of Windows itself on the desktop.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sign {
+    View,
+    Sort,
+    Refresh,
+    Paste,
+    New,
+    Display,
+    Look,
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
     /// Empty for a line between others.
@@ -30,8 +41,11 @@ pub struct Line {
     pub grey: bool,
     /// Opens another menu.
     pub more: bool,
-    /// What programs added to the menu of the desktop: it waits behind a line of ours.
+    pub sign: Option<Sign>,
+    /// What programs added to the menu of the desktop. It comes after what Windows has there.
     pub extra: bool,
+    /// Not in the real menu: see `commands`.
+    pub command: Option<u128>,
 }
 impl Line {
     fn new(words: &str, kind: MENU_ITEM_TYPE, state: MENU_ITEM_STATE, more: bool) -> Line {
@@ -41,7 +55,7 @@ impl Line {
         let (label, keys) = words.split_once('\t').unwrap_or((words, ""));
         // Either of the two bits of `MFS_DISABLED` is enough. A single & marks the letter after it.
         let label = label.replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&");
-        Line { label: label.trim().into(), keys: keys.trim().into(), checked: state.contains(MFS_CHECKED), grey: state.0 & MFS_DISABLED.0 != 0, more, extra: false }
+        Line { label: label.trim().into(), keys: keys.trim().into(), checked: state.contains(MFS_CHECKED), grey: state.0 & MFS_DISABLED.0 != 0, more, ..Default::default() }
     }
 }
 
@@ -98,6 +112,7 @@ pub fn listen(on: bool, post: impl FnOnce() -> Post<Event>) {
     ON.store(on, SeqCst);
     if on && THREAD.load(SeqCst) == 0 {
         clicks::start();
+        commands::refresh();
         let post = post();
         let (tx, rx) = channel();
         thread("menus", move || unsafe {
@@ -280,9 +295,6 @@ fn opened(h: HWND) {
         return;
     }
     if level == 0 {
-        if of_desktop(owner) {
-            set_aside(&mut lines, &ids);
-        }
         if let Some(old) = SESSION.with_borrow(|s| s.as_ref().map(|s| s.open[0])) {
             closed(old);
         }
@@ -296,9 +308,27 @@ fn opened(h: HWND) {
     }
     let near = (place.left - 4..=place.right + 4).contains(&mouse.x) && (place.top - 4..=place.bottom + 4).contains(&mouse.y);
     let at = if near { (mouse.x, mouse.y) } else { (place.left, place.top) };
-    let plain: Vec<bool> = lines.iter().map(|l| l.label.is_empty() || l.checked).collect();
+    let mut plain: Vec<bool> = lines.iter().map(|l| l.label.is_empty() || l.checked).collect();
+    let mut found = vec![];
+    if level == 0 && of_desktop(owner) {
+        mark(&mut lines, &ids);
+        plain.iter_mut().zip(&lines).for_each(|(p, l)| *p |= l.sign.is_some());
+        if lines.iter().any(|l| l.sign.is_some()) {
+            for c in commands::known() {
+                if !lines.iter().any(|l| l.label == c.title) {
+                    found.extend(c.picture.map(|p| (lines.len(), p)));
+                    lines.push(Line { label: c.title, extra: true, command: Some(c.id), ..Default::default() });
+                }
+            }
+            commands::refresh();
+        }
+        // The keyboard goes through them in the order Windows has them.
+        if !near {
+            lines.iter_mut().for_each(|l| l.extra = false);
+        }
+    }
     post(Event::Open { window: id(h), level, lines, at });
-    let found = pictures(h, menu, &plain);
+    found.extend(pictures(h, menu, &plain));
     if !found.is_empty() {
         post(Event::Pictures(id(h), found));
     }
@@ -337,22 +367,20 @@ fn root(h: HWND) -> String {
 fn of_desktop(owner: HWND) -> bool {
     matches!(root(owner).as_str(), "Progman" | "WorkerW")
 }
-/// Mark what programs added to the menu of the desktop. Its own lines have the same numbers in every language: these, and the
-/// separators around "New", after which only the settings of Windows follow. In any other menu nothing is marked.
-fn set_aside(lines: &mut [Line], ids: &[u32]) {
-    const VIEW: u32 = 0x7909;
-    const SORT: u32 = 0x7904;
-    const REFRESH: u32 = 0x7903;
-    const PASTE: u32 = 0x7902;
-    const NEW: u32 = 0x7AFD;
-    const END: u32 = 0x7AFE;
+/// Mark the lines of Windows in the menu of the desktop, and what programs added to it. Its own have the same numbers in every
+/// language: these, and the separators around "New", after which only two settings follow. In any other menu nothing is marked.
+fn mark(lines: &mut [Line], ids: &[u32]) {
+    const FIXED: [(u32, Sign); 4] = [(0x7909, Sign::View), (0x7904, Sign::Sort), (0x7903, Sign::Refresh), (0x7902, Sign::Paste)];
     let place = |id| ids.iter().position(|i| *i == id);
-    let (Some(_), Some(_), Some(new), Some(end)) = (place(VIEW), place(REFRESH), place(NEW), place(END)) else { return };
-    let extra = |i: usize| i < new.min(end) && !lines[i].label.is_empty() && ![VIEW, SORT, REFRESH, PASTE].contains(&ids[i]);
-    let all: Vec<usize> = (0..lines.len()).filter(|i| extra(*i)).collect();
-    // A line of ours for a single one would save nothing.
-    if all.len() > 1 {
-        all.into_iter().for_each(|i| lines[i].extra = true);
+    let (Some(_), Some(_), Some(new), Some(end)) = (place(FIXED[0].0), place(FIXED[2].0), place(0x7AFD), place(0x7AFE)) else { return };
+    let settings = lines.len() == end + 3;
+    for (i, l) in lines.iter_mut().enumerate().filter(|(_, l)| !l.label.is_empty()) {
+        l.sign = match i {
+            _ if i > end => settings.then(|| if i == end + 1 { Sign::Display } else { Sign::Look }),
+            _ if i > new => Some(Sign::New).filter(|_| i == new + 1),
+            _ => FIXED.iter().find(|f| f.0 == ids[i]).map(|f| f.1),
+        };
+        l.extra = i < new && l.sign.is_none();
     }
 }
 /// Make it transparent. Programs that run as administrator do not allow that.
@@ -466,11 +494,11 @@ mod tests {
         assert!(on.checked && on.grey && on.more);
     }
     #[test]
-    fn what_programs_added_to_the_desktop_is_set_aside() {
+    fn the_lines_of_windows_on_the_desktop() {
         let marked = |all: &[(&str, u32)]| {
             let mut lines: Vec<Line> = all.iter().map(|l| Line { label: l.0.into(), ..Default::default() }).collect();
-            set_aside(&mut lines, &all.iter().map(|l| l.1).collect::<Vec<_>>());
-            lines.into_iter().filter(|l| l.extra).map(|l| l.label).collect::<Vec<_>>()
+            mark(&mut lines, &all.iter().map(|l| l.1).collect::<Vec<_>>());
+            lines
         };
         // As on a real desktop, the names in another language.
         let desktop = [
@@ -479,19 +507,20 @@ mod tests {
             ("R", 0x7903),
             ("", u32::MAX),
             ("P", 0x7902),
-            ("Terminal", 0x7953),
             ("Git", 0x7959),
             ("", u32::MAX),
             ("NVIDIA", 0x7912),
             ("", 0x7AFD),
-            ("New", 0x7913),
+            ("N", 0x7913),
             ("", 0x7AFE),
-            ("Display", 0x795C),
+            ("D", 0x795C),
+            ("L", 0x795E),
         ];
-        assert_eq!(marked(&desktop), ["Terminal", "Git", "NVIDIA"]);
-        assert!(marked(&desktop[..11]).is_empty(), "not the menu we know");
-        let one: Vec<_> = desktop.iter().filter(|l| !["Git", "NVIDIA"].contains(&l.0)).copied().collect();
-        assert!(marked(&one).is_empty(), "one alone stays where it is");
+        let v = marked(&desktop);
+        assert_eq!(v.iter().filter(|l| l.extra).map(|l| l.label.as_str()).collect::<Vec<_>>(), ["Git", "NVIDIA"]);
+        use Sign::*;
+        assert_eq!(v.iter().filter_map(|l| l.sign).collect::<Vec<_>>(), [View, Sort, Refresh, Paste, New, Display, Look]);
+        assert!(marked(&desktop[..10]).iter().all(|l| !l.extra && l.sign.is_none()), "not the menu we know");
     }
     #[test]
     fn only_programs_of_windows() {

@@ -7,27 +7,8 @@ use crate::win::Button;
 use bardeck_compose::Bitmap;
 use bardeck_core::rect;
 use bardeck_platform::menus::{self, Event};
-use bardeck_platform::{tray, wins};
+use bardeck_platform::{commands, tray, wins};
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
-
-/// Which of its lines are to be seen.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Fold {
-    /// Those that programs added wait behind "More".
-    #[default]
-    Short,
-    /// They came out where "More" was, so that no other line moves.
-    Long(Instant),
-    /// All in the order the keyboard goes through them.
-    Whole,
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Row {
-    Line(usize),
-    Gap,
-    More,
-}
 
 /// One that is open. The first is the one of the right button, each other belongs to a line of the one before.
 #[derive(Default)]
@@ -41,26 +22,24 @@ pub struct Native {
     /// The line whose menu is open, and the one whose menu is about to.
     pub open: Option<usize>,
     asked: Option<usize>,
-    pub fold: Fold,
 }
 impl Native {
     pub fn new(window: isize, lines: Vec<menus::Line>) -> Native {
         Native { window, lines, ..Default::default() }
     }
-    /// What is to be seen, from the top.
-    pub fn rows(&self) -> Vec<Row> {
-        let all = |extra: bool| self.lines.iter().enumerate().filter(move |(_, l)| l.label.is_empty() || l.extra == extra).map(|(i, l)| if l.label.is_empty() { Row::Gap } else { Row::Line(i) });
-        let mut v: Vec<Row> = all(false).collect();
+    /// Its lines from the top, `None` for a gap: what Windows has, what only the short menu of Windows 11 has, and the rest.
+    pub fn rows(&self) -> Vec<Option<usize>> {
+        let gap = |l: &menus::Line| l.label.is_empty();
+        let all = |wanted: fn(&menus::Line) -> bool| self.lines.iter().enumerate().filter(move |(_, l)| gap(l) || wanted(l)).map(move |(i, l)| (!gap(l)).then_some(i));
+        let mut v: Vec<Option<usize>> = all(|l| !l.extra).collect();
         if self.lines.iter().any(|l| l.extra) {
-            match self.fold {
-                Fold::Short => v.extend([Row::Gap, Row::More]),
-                Fold::Long(_) => v.extend([Row::Gap].into_iter().chain(all(true))),
-                Fold::Whole => v = self.lines.iter().enumerate().map(|(i, l)| if l.label.is_empty() { Row::Gap } else { Row::Line(i) }).collect(),
-            }
+            v.push(None);
+            v.extend(self.lines.iter().enumerate().filter(|(_, l)| l.extra && l.command.is_some()).map(|(i, _)| Some(i)));
+            v.extend(all(|l| l.extra && l.command.is_none()).skip_while(Option::is_none));
         }
         // Whatever was between two gaps is elsewhere now.
-        v.dedup_by(|a, b| *a == Row::Gap && *b == Row::Gap);
-        if v.last() == Some(&Row::Gap) {
+        v.dedup_by(|a, b| a.is_none() && b.is_none());
+        if v.last() == Some(&None) {
             v.pop();
         }
         v
@@ -107,10 +86,6 @@ impl App {
                 let Some(i) = place(&self.st, w) else { return };
                 let n = &mut self.st.native[i];
                 (n.at, n.keys) = (Some(line), !pointed);
-                // The keyboard goes through all of them.
-                if n.fold == Fold::Short && n.lines.get(line).is_some_and(|l| l.extra) {
-                    n.fold = Fold::Whole;
-                }
             }
             Event::Closed(w) => {
                 let Some(i) = place(&self.st, w) else { return };
@@ -134,23 +109,16 @@ impl App {
     pub fn choose_native(&mut self, w: isize, line: usize) {
         let Some(n) = self.st.native.iter_mut().find(|n| n.window == w) else { return };
         let Some(l) = n.lines.get(line).filter(|l| !l.grey) else { return };
-        // The second click of a double one on "More" was not for what is there now.
-        if matches!(n.fold, Fold::Long(since) if since.elapsed() < Duration::from_millis(400)) {
-            return;
-        }
-        if !l.more {
+        if let Some(c) = l.command {
+            wins::let_forward();
+            commands::run(c);
+            self.close_menu();
+        } else if !l.more {
             wins::let_forward();
             menus::choose(w, line);
         } else if n.open != Some(line) {
             n.asked = Some(line);
             menus::open(w, line);
-        }
-    }
-    pub fn unfold_native(&mut self, w: isize) {
-        if let Some(n) = self.st.native.iter_mut().find(|n| n.window == w) {
-            n.fold = Fold::Long(Instant::now());
-            menus::shut(w);
-            self.dirty |= topic::VIEW;
         }
     }
     /// From a third menu to the one before.
@@ -163,11 +131,7 @@ impl App {
     pub fn rest_on_native(&mut self) {
         let Some((input, slot @ Slot::Menu, Some(p))) = self.hover else { return };
         let act = self.screens.iter().find(|s| s.input == input).and_then(|s| Some(s.spot(slot, p)?.0.act.clone()));
-        let (w, line) = match act {
-            Some(Act::Native(w, line)) => (w, line),
-            Some(Act::NativeMore(w)) if self.st.native.len() > 1 => return menus::shut(w),
-            _ => return,
-        };
+        let Some(Act::Native(w, line)) = act else { return };
         let Some(n) = self.st.native.first() else { return };
         if n.open == Some(line) || n.asked == Some(line) {
             return;
@@ -219,17 +183,13 @@ impl App {
 mod tests {
     use super::*;
     #[test]
-    fn more_brings_the_rest_without_moving_a_line() {
+    fn what_programs_added_comes_last() {
         let l = |label: &str, extra| menus::Line { label: label.into(), extra, ..Default::default() };
-        let mut n = Native::new(1, vec![l("View", false), l("", false), l("Paste", false), l("Git", true), l("", false), l("NVIDIA", true), l("", false), l("New", false)]);
-        use Row::*;
-        let short = [Line(0), Gap, Line(2), Gap, Line(7), Gap];
-        assert_eq!(n.rows(), [&short[..], &[More]].concat());
-        n.fold = Fold::Long(Instant::now());
-        assert_eq!(n.rows(), [&short[..], &[Line(3), Gap, Line(5)]].concat());
-        n.fold = Fold::Whole;
-        assert_eq!(n.rows(), [Line(0), Gap, Line(2), Line(3), Gap, Line(5), Gap, Line(7)]);
-        let plain = Native::new(1, vec![l("Open", false), l("", false), l("Delete", false)]);
-        assert_eq!(plain.rows(), [Line(0), Gap, Line(2)]);
+        let mut lines = vec![l("View", false), l("", false), l("Paste", false), l("Git", true), l("", false), l("NVIDIA", true), l("", false), l("New", false)];
+        lines.push(menus::Line { command: Some(1), ..l("PowerRename", true) });
+        let mut n = Native::new(1, lines);
+        assert_eq!(n.rows(), [Some(0), None, Some(2), None, Some(7), None, Some(8), Some(3), None, Some(5)]);
+        n.lines.iter_mut().for_each(|l| l.extra = false);
+        assert_eq!(n.rows(), [Some(0), None, Some(2), Some(3), None, Some(5), None, Some(7), Some(8)]);
     }
 }

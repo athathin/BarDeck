@@ -361,31 +361,29 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Weather
         }
         "menu" => What::Menu(Menu::App("Notes".into())),
-        "menu-native" | "menu-native-short" | "menu-native-long" => {
-            use bardeck_platform::menus::Line;
+        "menu-native" => {
+            use bardeck_platform::menus::{Line, Sign};
             let l = |label: &str, keys: &str| Line { label: label.into(), keys: keys.into(), ..Default::default() };
             let more = |label: &str| Line { more: true, ..l(label, "") };
             let lines = vec![
-                more("View"),
-                more("Sort by"),
-                l("Refresh", "F5"),
+                Line { sign: Some(Sign::View), ..more("View") },
+                Line { sign: Some(Sign::Sort), ..more("Sort by") },
+                Line { sign: Some(Sign::Refresh), ..l("Refresh", "F5") },
                 l("", ""),
-                Line { grey: true, ..l("Paste", "") },
+                Line { grey: true, sign: Some(Sign::Paste), ..l("Paste", "") },
                 l("Undo Rename", "Ctrl+Z"),
                 Line { checked: true, ..l("Show desktop icons", "") },
                 l("", ""),
-                more("New"),
-                l("Personalize", ""),
+                Line { sign: Some(Sign::New), ..more("New") },
+                Line { sign: Some(Sign::Display), ..l("Display settings", "") },
+                Line { sign: Some(Sign::Look), ..l("Personalize", "") },
                 l("", ""),
-                Line { extra: name != "menu-native", ..l("Open Git Bash here", "") },
-                Line { extra: name != "menu-native", ..l("NVIDIA App", "") },
+                Line { extra: true, ..l("Open Git Bash here", "") },
+                Line { extra: true, ..l("NVIDIA App", "") },
             ];
             let mut n = crate::native::Native::new(1, lines);
             n.open = Some(1);
-            if name == "menu-native-long" {
-                n.fold = crate::native::Fold::Long(std::time::Instant::now());
-            }
-            n.pictures.extend(st.icon("tray:0:0").map(|b| (9, b)));
+            n.pictures.extend(st.icon("tray:0:0").map(|b| (12, b)));
             st.native = vec![n];
             What::Menu(Menu::Native(1))
         }

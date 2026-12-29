@@ -11,6 +11,7 @@ pub mod bubble;
 pub mod cast;
 pub mod clicks;
 pub mod clipboard;
+pub mod commands;
 pub mod deck;
 pub mod desktops;
 pub mod ease;

@@ -46,7 +46,6 @@ impl App {
         match a {
             Act::Native(w, line) => return self.choose_native(w, line),
             Act::NativeBack => return self.back_native(),
-            Act::NativeMore(w) => return self.unfold_native(w),
             _ => {}
         }
         // A menu is gone once something was chosen from it.
@@ -59,7 +58,7 @@ impl App {
             self.close_menu();
         }
         match a {
-            Act::None | Act::Slide(_) | Act::Native(..) | Act::NativeBack | Act::NativeMore(_) => {}
+            Act::None | Act::Slide(_) | Act::Native(..) | Act::NativeBack => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {

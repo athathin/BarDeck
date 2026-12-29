@@ -36,6 +36,9 @@ pub mod g {
     pub const CHECK: char = '\u{E73E}';
     pub const RIGHT: char = '\u{E76C}';
     pub const LEFT: char = '\u{E76B}';
+    pub const GRID: char = '\u{F0E2}';
+    pub const SORT: char = '\u{E8CB}';
+    pub const NEW: char = '\u{ECC8}';
     pub const DOWN: char = '\u{E70D}';
     pub const UP: char = '\u{E70E}';
     pub const BACK: char = '\u{E72B}';

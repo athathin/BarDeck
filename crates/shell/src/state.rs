@@ -373,8 +373,6 @@ pub enum Act {
     /// A line of a menu of Windows.
     Native(isize, usize),
     NativeBack,
-    /// Show the lines that wait behind "More".
-    NativeMore(isize),
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
