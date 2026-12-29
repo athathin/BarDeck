@@ -217,7 +217,7 @@ pub struct General {
     pub voice_key: bool,
     /// Win+E opens FileDeck, where that is installed.
     pub files_key: bool,
-    /// The right-click menus of Windows are shown in our look.
+    /// The right-click menus of Windows are shown in our look, those of other programs as they are.
     pub own_menus: bool,
     /// The user's own key for KLIPY, where the GIFs come from. Without one nothing is asked there.
     pub gif_key: String,

@@ -335,7 +335,7 @@ fn rows(l: &mut List, p: Page) {
             }
             accent(l);
             l.field("Typeface", "Name of an installed font; empty for the system one", Field::Font, "Segoe UI");
-            l.toggle("Menus of Windows", "In this look on the desktop, files and tray icons. Some programs draw their own", cfg.general.own_menus, |c| {
+            l.toggle("Menus of Windows", "In this look on the desktop, on files and for the tray icons of Windows. Other programs keep their own", cfg.general.own_menus, |c| {
                 c.general.own_menus ^= true;
             });
             l.section("Motion");

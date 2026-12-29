@@ -1,9 +1,9 @@
-//! The right-click menus of other programs, for showing them in our look. The real menu stays open, out of sight: it
+//! The right-click menus of Windows and of the programs that belong to it, for showing them in our look. The real menu stays open, out of sight: it
 //! has the keyboard, fills its second menus when they open, and does what is chosen. Only menus Windows itself draws
 //! can be read, and one with a line that cannot be read is left as it is.
 use crate::clicks;
 use crate::image::{from_hbitmap, Pixels};
-use crate::util::{hwnd, id, text, thread};
+use crate::util::{hwnd, id, process_path, text, thread};
 use crate::wins::pid;
 use crate::Post;
 use std::cell::RefCell;
@@ -143,10 +143,22 @@ pub fn shut(menu: isize) {
 pub fn dismiss(menu: isize) {
     ask(Cmd::Dismiss(menu));
 }
-/// An icon of this program was clicked: the next menu is the one of the icon.
+/// An icon of this program was clicked: the next menu is the one of the icon. Only a program of Windows is meant: many others
+/// draw their menus themselves, and half of the icons in our look would be worse than none.
 pub fn expect(program: u32) {
+    if !process_path(program).is_some_and(|p| of_windows(&p, &std::env::var("SystemRoot").unwrap_or_default())) {
+        EXPECTED.store(0, SeqCst);
+        return;
+    }
     UNTIL.store(unsafe { GetTickCount64() } + 3000, SeqCst);
     EXPECTED.store(program, SeqCst);
+}
+
+/// In the folder of Windows, or from the Store and by Microsoft: that is what the end of the name of such a folder says.
+fn of_windows(exe: &str, windows: &str) -> bool {
+    let (exe, windows) = (exe.to_lowercase(), windows.to_lowercase());
+    let store = || exe.split_once("\\windowsapps\\").and_then(|p| p.1.split('\\').next()).is_some_and(|folder| folder.ends_with("__8wekyb3d8bbwe"));
+    !windows.is_empty() && exe.strip_prefix(&windows).is_some_and(|rest| rest.starts_with('\\')) || store()
 }
 
 /// The menus and the like a program shows at the moment, whoever draws them.
@@ -422,6 +434,15 @@ mod tests {
         assert_eq!(Line::new("x", MFT_SEPARATOR | MFT_OWNERDRAW, MFS_DISABLED, false), Line::default());
         let on = Line::new("Medium", MFT_RADIOCHECK, MFS_CHECKED | MFS_DISABLED, true);
         assert!(on.checked && on.grey && on.more);
+    }
+    #[test]
+    fn only_programs_of_windows() {
+        let ours = |p| of_windows(p, r"C:\WINDOWS");
+        assert!(ours(r"C:\Windows\Explorer.EXE") && ours(r"C:\Windows\System32\SecurityHealthSystray.exe"));
+        assert!(ours(r"C:\Program Files\WindowsApps\Microsoft.YourPhone_1.2.3.0_x64__8wekyb3d8bbwe\PhoneExperienceHost.exe"));
+        assert!(!ours(r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.3.0.0_x64__zpdnekdrzrea0\Spotify.exe"));
+        assert!(!ours(r"C:\Users\x\AppData\Local\PowerToys\PowerToys.exe") && !ours(r"C:\WindowsTools\a.exe"));
+        assert!(!of_windows(r"C:\a.exe", ""));
     }
     #[test]
     fn a_picture_is_cut_from_its_ground() {

@@ -33,7 +33,7 @@ BarDeck takes the place of the Windows 11 taskbar, the Start menu, Alt+Tab and t
 - **Windows**: live previews that can be dragged to another screen, Alt+Tab with a filter, parts of the screen (Win+Z), saved window groups.
 - **Clipboard** (Win+V), **emoji and GIFs** (Win+.), **screenshots** (Win+Shift+S), **text from the screen** (Win+Shift+T), **screen recording** (Win+Shift+R).
 - **Quick settings** (Win+A): Wi-Fi, Bluetooth, sound for each app, brightness (external monitors too), power mode, night light, tray icons.
-- **Right-click menus** of the desktop, files and tray icons in the same look.
+- **Right-click menus** of the desktop, files and the tray icons of Windows in the same look.
 - **The other Deck apps**: the phone and its calls (SyncDeck), tasks and events (PlanDeck), songs, games and questions in the search, Win+E for FileDeck.
 - **AI plan limits** and **agents** at a glance, **desktop gadgets**, and brightness, volume and music along the edges of a touchpad.
 - **Everything can be switched off**, and each key handed back to Windows.
