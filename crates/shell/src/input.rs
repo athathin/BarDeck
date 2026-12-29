@@ -1180,7 +1180,7 @@ impl App {
     }
     /// Where the menu of a right click goes: over the middle of its panel, wherever in it the pointer was.
     /// On the bar every app has a place of its own, Start too, and so has each part beside the clock.
-    /// What was copied has its menu at the pointer.
+    /// What was copied and what is in Start have theirs at the pointer.
     fn menu_x(&self, n: usize, slot: Slot, act: &Act, at: &At) -> f32 {
         let (Act::Open(what @ What::Menu(_)), Some(s)) = (act, self.screens[n].surface(slot)) else { return at.x };
         if matches!(s.what, What::Island(Island::Apps | Island::Status)) && at.from.w > 0.0 {
@@ -1602,10 +1602,10 @@ impl App {
     }
 }
 
-/// Whether the menu belongs beside the pointer: what was copied fills a wide panel, and over its middle the menu
-/// would stand far from the picture or line it is about.
+/// Whether the menu belongs beside the pointer: what was copied and what is in Start fill a wide panel, and over its
+/// middle the menu would stand far from the one thing it is about.
 fn beside_pointer(panel: &What, menu: &What) -> bool {
-    matches!((panel, menu), (What::Clips, What::Menu(Menu::Stash(_))))
+    matches!((panel, menu), (What::Clips, What::Menu(Menu::Stash(_))) | (What::Start, What::Menu(Menu::StartApp(_) | Menu::File(_))))
 }
 
 fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<Place> {
@@ -1658,6 +1658,14 @@ mod tests {
         assert!(!same_turn(begun, (1, 130.0, 20.0), soon));
         assert!(!same_turn(begun, (2, 100.0, 20.0), soon));
         assert!(!same_turn(begun, (1, 100.0, 20.0), t + Duration::from_secs(4)));
+    }
+
+    #[test]
+    fn menu_of_an_app_or_file_in_start_opens_at_the_pointer() {
+        for menu in [Menu::StartApp("a".into()), Menu::File("b".into())] {
+            assert!(beside_pointer(&What::Start, &What::Menu(menu)));
+        }
+        assert!(!beside_pointer(&What::Start, &What::Menu(Menu::Part(Part::Search))));
     }
 
     #[test]

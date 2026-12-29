@@ -16,7 +16,7 @@ New:
 - The desktop's menu has everything in one place: first what the menu of Windows 11 has, in its order and with its icons, then what programs added to the full one. Commands that apps have only in the menu of Windows 11, like PowerRename, are there too.
 
 Fixed:
-- A right click on a picture or anything else in the clipboard list opens its menu at the pointer, and not in the middle of the panel.
+- A right click on an app or file in Start, or on a picture or anything else in the clipboard list, opens its menu at the pointer, and not in the middle of the panel.
 - A right click between the tiles and tray icons of the quick settings opens nothing. Before, a menu came up that was about other things.
 - Choosing from a menu shown in BarDeck's look does what it says. Windows often closed the real menu at the click, before BarDeck could pass the choice on.
 - Icons of programs like Discord are no longer missing from the panel now and then after BarDeck starts.
