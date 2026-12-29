@@ -1180,7 +1180,7 @@ impl App {
     }
     /// Where the menu of a right click goes: over the middle of its panel, wherever in it the pointer was.
     /// On the bar every app has a place of its own, Start too, and so has each part beside the clock.
-    /// What was copied and what is in Start have theirs at the pointer.
+    /// What was copied, what is in Start and the desktops have theirs at the pointer.
     fn menu_x(&self, n: usize, slot: Slot, act: &Act, at: &At) -> f32 {
         let (Act::Open(what @ What::Menu(_)), Some(s)) = (act, self.screens[n].surface(slot)) else { return at.x };
         if matches!(s.what, What::Island(Island::Apps | Island::Status)) && at.from.w > 0.0 {
@@ -1602,10 +1602,11 @@ impl App {
     }
 }
 
-/// Whether the menu belongs beside the pointer: what was copied and what is in Start fill a wide panel, and over its
-/// middle the menu would stand far from the one thing it is about.
+/// Whether the menu belongs beside the pointer: what was copied, what is in Start and the desktops over all windows
+/// fill a wide panel, and over its middle the menu would stand far from the one thing it is about.
 fn beside_pointer(panel: &What, menu: &What) -> bool {
-    matches!((panel, menu), (What::Clips, What::Menu(Menu::Stash(_))) | (What::Start, What::Menu(Menu::StartApp(_) | Menu::File(_))))
+    let What::Menu(menu) = menu else { return false };
+    matches!((panel, menu), (What::Clips, Menu::Stash(_)) | (What::Start, Menu::StartApp(_) | Menu::File(_)) | (What::Switcher, Menu::Desktop(_)))
 }
 
 fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<Place> {
@@ -1666,6 +1667,13 @@ mod tests {
             assert!(beside_pointer(&What::Start, &What::Menu(menu)));
         }
         assert!(!beside_pointer(&What::Start, &What::Menu(Menu::Part(Part::Search))));
+    }
+
+    #[test]
+    fn menu_of_a_desktop_opens_at_the_pointer() {
+        assert!(beside_pointer(&What::Switcher, &What::Menu(Menu::Desktop(1))));
+        // The menu of a window there stays over the middle.
+        assert!(!beside_pointer(&What::Switcher, &What::Menu(Menu::Window(1))));
     }
 
     #[test]
