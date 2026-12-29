@@ -87,7 +87,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Todo;
             What::Home
         }
-        "notes" => {
+        "home-quiet" | "month-quiet" => {
+            (st.track, st.month) = (None, name == "month-quiet");
+            What::Home
+        }
+        "notes" | "notes-many" => {
+            if name == "notes-many" {
+                st.notes = st.notes.iter().cycle().take(9).cloned().collect();
+            }
             st.tab = Tab::Notes;
             What::Home
         }

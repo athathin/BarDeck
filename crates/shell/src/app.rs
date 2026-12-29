@@ -227,6 +227,8 @@ pub struct App {
     pub last: (i32, i32),
     /// Cursor position when the switcher opened; hover selection waits until it moves.
     pub switch_cursor: Option<(i32, i32)>,
+    /// Where on the loudspeaker the wheel began to turn, and when it last did.
+    pub louder: Option<(isize, f32, f32, Instant)>,
     /// Parts of a wheel step not used yet.
     pub turned: i32,
     pub grab: crate::input::Grab,
@@ -391,6 +393,7 @@ impl App {
             last: (0, 0),
             switch_cursor: None,
             key_used: false,
+            louder: None,
             turned: 0,
             grab: crate::input::Grab::None,
             focus_tray: false,

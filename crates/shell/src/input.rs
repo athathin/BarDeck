@@ -716,9 +716,13 @@ impl App {
     fn wheel(&mut self, h: isize, delta: i32, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].point(x, y);
-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
-        if bar {
+        // The pill grows to show the volume and pushes the loudspeaker aside: it goes on until the pointer moves.
+        let now = Instant::now();
+        let goes_on = self.louder.is_some_and(|l| same_turn(l, (h, x, y), now));
+        let hit = self.screens[n].hit(&self.st, x, y);
+        if goes_on || hit.is_some_and(|(slot, _)| self.on_volume(n, slot, x, y)) {
+            let (_, from_x, from_y, _) = self.louder.filter(|_| goes_on).unwrap_or((h, x, y, now));
+            self.louder = Some((h, from_x, from_y, now));
             // Fine wheels send many small steps.
             self.turned += delta;
             let steps = self.turned / 60;
@@ -728,6 +732,12 @@ impl App {
             }
             return;
         }
+        (self.louder, self.turned) = (None, 0);
+        let Some((slot, _)) = hit else { return };
+        // Nothing else on the bar listens to the wheel.
+        if self.screens[n].surface(slot).is_some_and(|s| matches!(s.what, What::Island(_))) {
+            return;
+        }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let what = s.what.clone();
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
@@ -735,6 +745,10 @@ impl App {
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();
+    }
+    /// Whether this is the loudspeaker on the bar.
+    fn on_volume(&self, n: usize, slot: Slot, x: f32, y: f32) -> bool {
+        self.screens[n].surface(slot).is_some_and(|s| matches!(s.what, What::Island(_)) && s.page.out.zones.iter().any(|z| z.1 == Part::Sound && z.0.contains(x - s.rect.x, y - s.rect.y)))
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
@@ -1598,6 +1612,11 @@ fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<P
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
 
+/// Whether the wheel goes on where it began: soon after the last turn, and with the pointer still there.
+fn same_turn((window, x, y, last): (isize, f32, f32, Instant), at: (isize, f32, f32), now: Instant) -> bool {
+    window == at.0 && (at.1 - x).abs().max((at.2 - y).abs()) <= 12.0 && now.duration_since(last) < Duration::from_secs(3)
+}
+
 fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
     match *origin {
         Some(start) if (at.0 - start.0).abs().max((at.1 - start.1).abs()) <= 4 => false,
@@ -1628,6 +1647,17 @@ mod tests {
         // Everything else keeps its menu over the middle.
         assert!(!beside_pointer(&What::Quick(Quick::Main), &menu));
         assert!(!beside_pointer(&What::Clips, &What::Menu(Menu::Start)));
+    }
+
+    #[test]
+    fn the_wheel_goes_on_until_the_pointer_moves() {
+        let t = Instant::now();
+        let begun = (1, 100.0, 20.0, t);
+        let soon = t + Duration::from_millis(500);
+        assert!(same_turn(begun, (1, 103.0, 18.0), soon));
+        assert!(!same_turn(begun, (1, 130.0, 20.0), soon));
+        assert!(!same_turn(begun, (2, 100.0, 20.0), soon));
+        assert!(!same_turn(begun, (1, 100.0, 20.0), t + Duration::from_secs(4)));
     }
 
     #[test]

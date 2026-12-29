@@ -377,6 +377,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(8.0);
                 let volume = volume_glyph(st);
                 let shift = volume_shift(volume, 15.0, st.battery.as_ref().map(|b| (b, 17.0)));
+                // The wheel works here, so it reaches into the air on both sides.
+                let around = rect(f.x - 4.0, 0.0, 15.0 + 2.0 + 8.0, f.h);
+                if let Some(ui) = &mut f.ui {
+                    ui.zone(around, Part::Sound);
+                }
                 f.icon_off(volume, 15.0, shift, if st.sound.muted { c.dim } else { c.text });
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
