@@ -309,10 +309,11 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, &a.id, s + known));
         }
     }
-    let commands: [(&'static str, char, Act); 28] = [
+    let commands: [(&'static str, char, Act); 29] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
+        ("Hibernate", g::DISK, Act::Session(Session::Hibernate)),
         ("Restart", g::RESTART, Act::Session(Session::Restart)),
         ("Shut down", g::POWER, Act::Session(Session::ShutDown)),
         ("Sign out", g::SIGN_OUT, Act::Session(Session::SignOut)),
@@ -343,6 +344,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let listed = |name: &'static str| st.apps.iter().any(|a| a.name.eq_ignore_ascii_case(name) && app_score(q, a).is_some());
     for (name, glyph, act) in commands {
         let off = match name {
+            "Hibernate" => !bardeck_platform::util::session::can_hibernate(),
             "Weather" => st.weather.is_none(),
             "Focus" => !st.cfg.home.timer,
             "Clipboard" => !st.cfg.feeds.clipboard,

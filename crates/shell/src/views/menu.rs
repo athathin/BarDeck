@@ -403,14 +403,20 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
-        Menu::Power => vec![
-            i(g::LOCK, "Lock", Act::Session(Session::Lock)),
-            i(g::MOON, "Sleep", Act::Session(Session::Sleep)),
-            i(g::SIGN_OUT, "Sign out", Act::Session(Session::SignOut)),
-            None,
-            i(g::RESTART, if st.update { "Restart and finish the update" } else { "Restart" }, Act::Session(Session::Restart)),
-            i(g::POWER, "Shut down", Act::Session(Session::ShutDown)),
-        ],
+        Menu::Power => {
+            let mut v = vec![
+                i(g::LOCK, "Lock", Act::Session(Session::Lock)),
+                i(g::MOON, "Sleep", Act::Session(Session::Sleep)),
+                i(g::SIGN_OUT, "Sign out", Act::Session(Session::SignOut)),
+                None,
+                i(g::RESTART, if st.update { "Restart and finish the update" } else { "Restart" }, Act::Session(Session::Restart)),
+                i(g::POWER, "Shut down", Act::Session(Session::ShutDown)),
+            ];
+            if bardeck_platform::util::session::can_hibernate() {
+                v.insert(2, i(g::DISK, "Hibernate", Act::Session(Session::Hibernate)));
+            }
+            v
+        }
         Menu::Gadget(what) => {
             let what = *what;
             let mut v = vec![];
@@ -430,6 +436,7 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             let key = |a: &Act| match a {
                 Act::Session(Session::Lock) => Some('l'),
                 Act::Session(Session::Sleep) => Some('s'),
+                Act::Session(Session::Hibernate) => Some('h'),
                 Act::Session(Session::SignOut) => Some('i'),
                 Act::Session(Session::Restart) => Some('r'),
                 Act::Session(Session::ShutDown) => Some('u'),
@@ -609,7 +616,7 @@ mod tests {
         let look = bardeck_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true };
         let mut st = State::new(Default::default(), look);
         st.apps = vec![bardeck_platform::apps::App { id: "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into(), name: "Terminal".into(), ..Default::default() }];
-        for (m, n) in [(Menu::Start, 18), (Menu::Leave, 5)] {
+        for (m, n) in [(Menu::Start, 18), (Menu::Leave, 5 + bardeck_platform::util::session::can_hibernate() as usize)] {
             let all: Vec<_> = items(&st, &m).into_iter().flatten().collect();
             let mut keys: Vec<char> = all.iter().filter_map(|i| i.key).collect();
             assert!(all.iter().all(|i| i.key.is_none_or(|k| i.label.to_lowercase().contains(k))), "{m:?}");

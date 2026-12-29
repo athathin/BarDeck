@@ -227,6 +227,8 @@ pub struct Overlay {
     front: Option<Front>,
     strip: Option<Strip>,
     strip_at: Option<Instant>,
+    /// How often it was asked for again without success.
+    strip_tries: u32,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
@@ -362,6 +364,7 @@ impl Overlay {
             front: None,
             strip: None,
             strip_at: None,
+            strip_tries: 0,
             bar: vec![],
             carriers: vec![],
             pop: None,
@@ -421,6 +424,10 @@ impl Overlay {
 
     /// Keep maximised windows off the bar.
     pub fn reserve(&mut self, st: &State, on: bool) {
+        self.strip_tries = 0;
+        self.ask_strip(st, on);
+    }
+    fn ask_strip(&mut self, st: &State, on: bool) {
         if !on {
             (self.strip, self.strip_at) = (None, None);
             return self.mask(st);
@@ -430,18 +437,31 @@ impl Overlay {
         self.strip_at = Some(Instant::now());
         self.mask(st);
     }
-    /// Reserve the strip again if Explorer has lost it.
-    pub fn check_strip(&mut self, st: &State) {
+    /// Reserve the strip again if Explorer has lost it. While it hides its taskbar it takes the strip of a second screen
+    /// and leaves windows the whole screen all the same, without a word. So this says whether to look again in a while.
+    pub fn check_strip(&mut self, st: &State) -> bool {
         use bardeck_platform::taskbar::{strip_uncovered, work_area};
-        let Some(strip) = &self.strip else { return };
+        let Some(strip) = &self.strip else { return false };
         if self.strip_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
-            return;
+            return true;
         }
         let top = st.cfg.bar.edge == Edge::Top;
-        if work_area(self.m.id).is_some_and(|w| strip_uncovered(w, &self.m, top, self.strip_height())) {
-            strip.forget();
-            self.reserve(st, true);
+        if !work_area(self.m.id).is_some_and(|w| strip_uncovered(w, &self.m, top, self.strip_height())) {
+            self.strip_tries = 0;
+            return false;
         }
+        if self.strip_tries >= 5 {
+            return false;
+        }
+        self.strip_tries += 1;
+        if self.strip_tries == 1 {
+            strip.forget();
+        } else {
+            // Asking was not enough: as if it were a new one.
+            self.forget_strip();
+        }
+        self.ask_strip(st, true);
+        true
     }
     fn strip_height(&self) -> i32 {
         (layout::STRIP * self.scale).round() as i32

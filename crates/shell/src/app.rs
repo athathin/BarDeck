@@ -67,6 +67,8 @@ pub enum Tick {
     /// Is anything covering a screen?
     Look,
     Cover,
+    /// Do windows leave room for the bar on every screen?
+    Strip,
     /// The language changed, or a window was asked to change it.
     Speak,
     Tip,
@@ -741,6 +743,7 @@ impl App {
                 self.after(Tick::Look, 2000);
             }
             Tick::Cover => taskbar::cover(),
+            Tick::Strip => self.check_strips(),
             Tick::Instead => self.start_instead(),
             Tick::Spring => self.spring(),
             Tick::Arrive => self.arrive(),
@@ -977,9 +980,7 @@ impl App {
                 self.after(Tick::Cover, 1500);
             }
             Ev::Strip => {
-                for s in &mut self.screens {
-                    s.check_strip(&self.st);
-                }
+                self.check_strips();
             }
             Ev::Ending => {
                 self.screen_time();
@@ -1547,9 +1548,7 @@ impl App {
                     s.check_thumbs();
                 }
             }
-            for s in &mut self.screens {
-                s.check_strip(&self.st);
-            }
+            self.check_strips();
             return;
         }
         self.start_over();
@@ -1682,6 +1681,13 @@ impl App {
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in self.screens.iter_mut().filter(|s| !s.framed) {
             s.reserve(&self.st, on);
+        }
+        self.check_strips();
+    }
+    fn check_strips(&mut self) {
+        let again = self.screens.iter_mut().fold(false, |again, s| s.check_strip(&self.st) || again);
+        if again {
+            self.later(Tick::Strip, 1050);
         }
     }
 

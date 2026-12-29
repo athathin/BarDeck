@@ -14,11 +14,13 @@ Changed:
 - Only the menus of Windows itself are shown in BarDeck's look: the desktop, files, and the tray icons that belong to Windows. Every other program shows its own menu, because many draw it themselves and it could never be the same for all.
 
 New:
+- Hibernate, between Sleep and Sign out in the power menu, in Win+X and in search, on computers that can do it.
 - Reminders: what you add with a time shows up on the bar when it is time, and stays until you choose "Done" or "In 10 min". "Remind me in 20 minutes to…" works too. Reminders of PlanDeck still come from PlanDeck. To switch them off: Settings › Home panel.
 - "Full menu at once" (Settings › Appearance): a right click on the desktop or a file opens the full menu in BarDeck's look, without the short menu of Windows 11 and its "Show more options". Off until you switch it on, and it works once Explorer has started again.
 - The desktop's menu has everything in one place: first what the menu of Windows 11 has, in its order and with its icons, then what programs added to the full one. Commands that apps have only in the menu of Windows 11, like PowerRename, are there too.
 
 Fixed:
+- Maximised windows no longer go behind the bar on a second screen. Windows sometimes ignored the space BarDeck asked for there while it started; BarDeck now looks whether it got it, and asks again.
 - A right click on an app or file in Start, on a desktop at the top of Win+Tab, or on a picture or anything else in the clipboard list opens its menu at the pointer, and not in the middle of the panel.
 - A right click between the tiles and tray icons of the quick settings opens nothing. Before, a menu came up that was about other things.
 - Choosing from a menu shown in BarDeck's look does what it says. Windows often closed the real menu at the click, before BarDeck could pass the choice on.
