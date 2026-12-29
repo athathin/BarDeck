@@ -32,9 +32,10 @@ impl Icon {
     pub fn sample(tip: &str, image: std::sync::Arc<Pixels>) -> Icon {
         Icon { tip: tip.into(), image: Some(image), ..Default::default() }
     }
-    /// Volume, network, battery and notifications, which Windows itself puts there.
+    /// Volume, network, battery, notifications and the microphone in use, which Windows itself puts there. The bar has its own.
+    /// The one of the microphone comes only every other time programs are asked, and answers no click.
     pub fn of_windows(&self) -> bool {
-        (0x7820_AE73..=0x7820_AE76).contains(&(self.guid as u32))
+        matches!(self.guid as u32, 0x7820_AE73..=0x7820_AE76 | 0x7820_AE82)
     }
     /// Tells it from all others for as long as it is there.
     pub fn key(&self) -> String {
@@ -253,7 +254,10 @@ struct Host {
     post: Post<Event>,
     restart: Restart,
 }
-thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
+thread_local! {
+    static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
+    static SETTLING: RefCell<Settling> = RefCell::default();
+}
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 
 fn explorer() -> Option<HWND> {
@@ -324,6 +328,56 @@ fn appbar_memory(b: &[u8; 64]) -> Option<(isize, u32)> {
 }
 
 const RAISE: usize = 1;
+/// While we start, Explorer brings its taskbar to the front once more. Icons that come just then would go there and be missing
+/// here, so programs are asked only when that is over, and we stay in front until they have answered.
+const SETTLE: usize = 2;
+#[derive(Default)]
+struct Settling {
+    looks: u32,
+    calm: u32,
+}
+#[derive(Debug, PartialEq)]
+enum Then {
+    Wait,
+    Ask,
+    Done,
+}
+impl Settling {
+    /// One look, about 60 a second.
+    fn look(&mut self, in_front: bool) -> Then {
+        const CALM: u32 = 20;
+        const ANSWERS: u32 = 200;
+        self.looks += 1;
+        if self.calm >= CALM {
+            self.calm += 1;
+            return if self.calm > CALM + ANSWERS { Then::Done } else { Then::Wait };
+        }
+        // Someone else may want the front as badly. Better some icons than none.
+        self.calm = if in_front {
+            self.calm + 1
+        } else if self.looks > ANSWERS {
+            CALM
+        } else {
+            0
+        };
+        if self.calm == CALM {
+            Then::Ask
+        } else {
+            Then::Wait
+        }
+    }
+}
+/// Whether we were the first taskbar anyone finds. If not, we are now.
+unsafe fn raise(h: HWND) -> (bool, bool) {
+    unsafe {
+        let first = || FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|f| f == h);
+        if first() {
+            return (true, true);
+        }
+        let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        (false, first())
+    }
+}
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
@@ -364,14 +418,22 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 ok
             }
+            WM_TIMER if w.0 == SETTLE => {
+                let was = raise(h).0;
+                match SETTLING.with_borrow_mut(|s| s.look(was)) {
+                    Then::Wait => {}
+                    Then::Ask => {
+                        let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
+                    }
+                    Then::Done => {
+                        let _ = KillTimer(Some(h), SETTLE);
+                    }
+                }
+                LRESULT(0)
+            }
             WM_TIMER => {
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
-                let first = || FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|f| f == h);
-                let mut in_front = first();
-                if !in_front {
-                    let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                    in_front = first();
-                }
+                let in_front = raise(h).1;
                 let bar = crate::taskbar::explorer_bar();
                 let mut ask = vec![];
                 let dead = HOST.with_borrow_mut(|host| {
@@ -434,7 +496,7 @@ pub fn start(post: Post<Event>, thumbs: Post<crate::thumbs::Event>) {
         WINDOW.store(id(h), Relaxed);
         SetTimer(Some(h), RAISE, 2000, None);
         crate::thumbs::start(h, thumbs);
-        let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
+        SetTimer(Some(h), SETTLE, 15, None);
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             DispatchMessageW(&m);
@@ -576,6 +638,25 @@ mod tests {
             c[at] = 0;
             assert_eq!(appbar_memory(&c), None);
         }
+    }
+    #[test]
+    fn icons_the_bar_has_itself() {
+        let icon = |guid| Icon { guid, ..Default::default() }.of_windows();
+        assert!(icon(0x9c5b_7db6_1ce4_c182_4229_23e3_7820_ae73) && icon(0x9c5b_7db6_1ce4_c182_4229_23e3_7820_ae82));
+        assert!(!icon(0x9c5b_7db6_1ce4_c182_4229_23e3_7820_ae78), "to eject a disk is still wanted");
+        assert!(!icon(0));
+    }
+    #[test]
+    fn programs_are_asked_once_and_only_when_it_is_calm() {
+        let mut s = Settling::default();
+        assert!((0..19).all(|_| s.look(true) == Then::Wait));
+        assert_eq!(s.look(false), Then::Wait, "Explorer came to the front: from the beginning");
+        assert!((0..19).all(|_| s.look(true) == Then::Wait));
+        assert_eq!(s.look(true), Then::Ask);
+        let rest: Vec<Then> = (0..201).map(|i| s.look(i % 9 != 0)).collect();
+        assert!(rest[..200].iter().all(|t| *t == Then::Wait) && rest[200] == Then::Done);
+        let mut never = Settling::default();
+        assert_eq!((0..400).filter(|_| never.look(false) == Then::Ask).count(), 1, "asked even if it never gets calm");
     }
     #[test]
     fn ask_once_for_an_icon_that_went_to_explorer() {

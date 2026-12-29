@@ -10,6 +10,8 @@ Changed:
 
 Fixed:
 - Choosing from a menu shown in BarDeck's look does what it says. Windows often closed the real menu at the click, before BarDeck could pass the choice on.
+- Icons of programs like Discord are no longer missing from the panel now and then after BarDeck starts.
+- Windows' icon for a microphone in use is gone from the panel: it came and went by chance and did nothing when clicked. BarDeck shows who is listening itself, and a click on that line opens the microphone settings.
 - Two quick right clicks count as two. The second one was lost.
 - A right click on Discord's icon while its menu is open opens the menu again, and no longer closes the panel.
 - Icons that open their menu with the left button, like "Safely Remove Hardware", show it in BarDeck's look and the panel stays. Before, that menu was left behind and the icon stopped answering.

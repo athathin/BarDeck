@@ -328,9 +328,12 @@ fn main(ui: &mut Ui, mut a: Rect) {
         let left = b.minutes.map(|m| format!(" · {}", bardeck_core::date::span(m as i64 * 60))).unwrap_or_default();
         ui.text(&format!("{}%{left}", b.percent), foot, 12.5, 400, c.dim);
     } else if let Some(m) = st.in_use.microphone.first() {
+        let words = format!("{} is listening", st.app_name(m));
+        let line = rect(foot.x - 6.0, foot.y, (ui.p.measure(&words, 12.5, 400) + 38.0).min(foot.w), foot.h);
+        ui.spot(line, &words, 8.0, Act::Url("ms-settings:privacy-microphone".into())).tip = Some("Microphone settings".into());
         ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
         foot.cut_left(6.0);
-        ui.text(&format!("{} is listening", st.app_name(m)), foot, 12.5, 400, c.dim);
+        ui.text(&words, foot, 12.5, 400, c.dim);
     }
 }
 
