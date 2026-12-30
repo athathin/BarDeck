@@ -81,6 +81,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        // A computer on a cable, without a battery, at three volumes.
+        "status-low" | "status-mid" | "status-high" => {
+            st.net.wireless = false;
+            st.battery = None;
+            st.sound.volume = if name == "status-low" {
+                0.2
+            } else if name == "status-mid" {
+                0.5
+            } else {
+                0.9
+            };
+            What::Island(Island::Status)
+        }
         // A message on the computer and one on the phone at the same time.
         "bar-both" => {
             pick(st, "phone-note")?;

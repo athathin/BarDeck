@@ -25,6 +25,7 @@ New:
 - The desktop's menu has everything in one place: first what the menu of Windows 11 has, in its order and with its icons, then what programs added to the full one. Commands that apps have only in the menu of Windows 11, like PowerRename, are there too.
 
 Fixed:
+- The icons for the network, the volume and the notifications on the bar stand equally far apart.
 - A message on the computer and one on the phone at the same time no longer push the clock, the network and other parts off the bar. Both get shorter so that everything has room; if that is not enough, the buttons of the phone's app are left out until one of them is gone. They are still in the phone's panel.
 - A panel that is open stays open when you take a screenshot with Win+Shift+S or Print Screen, so it can be in the picture. Chosen from a panel, "Screenshot" still closes that panel first.
 - The thin line above the bar through which the window behind a maximised browser or terminal could be seen is gone.

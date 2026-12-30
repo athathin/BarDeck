@@ -299,13 +299,13 @@ pub fn volume_glyph(st: &State) -> char {
     }
 }
 /// How far the loudspeaker has to go to the right to stand in the middle of its neighbours. It loses its waves on the
-/// right as it gets quieter, and a battery begins a little inside its square. Shares of a square, as the font has them.
+/// right as it gets quieter, and a battery or the bell begins a little inside its square. Shares of a square, as the font has them.
 fn volume_shift(volume: char, size: f32, battery: Option<(&bardeck_platform::power::Battery, f32)>) -> f32 {
     let empty = match volume {
         g::MUTE => 0.0625,
         v => (3 - g::VOLUME.iter().position(|x| *x == v).unwrap_or(3)) as f32 * 0.1875,
     };
-    let before = battery.map_or(0.0, |(b, size)| if b.plugged { 0.038 } else { 0.125 } * size);
+    let before = battery.map_or(0.06 * size, |(b, size)| if b.plugged { 0.038 } else { 0.125 } * size);
     (empty * size + before) / 2.0
 }
 pub fn battery_glyph(b: &bardeck_platform::power::Battery) -> char {
@@ -338,12 +338,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
+            // Between two neighbours, whether they are one button or two.
+            const APART: f32 = 18.0;
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, part: Part, draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.
-                f.gap(9.0);
+                f.gap(APART / 2.0);
                 draw(f);
-                f.gap(9.0);
+                f.gap(APART / 2.0);
                 let r = rect(from, 4.0, f.x - from, f.h - 8.0);
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 10.0, act);
@@ -375,14 +377,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             chunk(f, "Quick settings", now, Act::Toggle(What::Quick(Quick::Main)), Part::Quick, &mut |f| {
                 if !st.in_use.microphone.is_empty() {
                     f.icon(g::MIC, 13.0, c.warn);
-                    f.gap(7.0);
+                    f.gap(APART);
                 }
                 if !st.in_use.camera.is_empty() {
                     f.icon(g::CAMERA, 13.0, c.good);
-                    f.gap(7.0);
+                    f.gap(APART);
                 }
                 f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                f.gap(8.0);
+                f.gap(APART);
                 let volume = volume_glyph(st);
                 let shift = volume_shift(volume, 15.0, st.battery.as_ref().map(|b| (b, 17.0)));
                 // The wheel works here, so it reaches into the air on both sides.
@@ -392,7 +394,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 f.icon_off(volume, 15.0, shift, if st.sound.muted { c.dim } else { c.text });
                 if let Some(b) = &st.battery {
-                    f.gap(8.0);
+                    f.gap(APART);
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
                     f.gap(3.0);
                     f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
@@ -1138,12 +1140,13 @@ mod tests {
         use super::{g, volume_shift};
         let b = bardeck_platform::power::Battery { plugged: false, ..Default::default() };
         for (glyph, wide) in [(g::VOLUME[0], 0.4375), (g::VOLUME[1], 0.625), (g::VOLUME[2], 0.8125), (g::VOLUME[3], 1.0), (g::MUTE, 0.9375)] {
-            // From the square of its left neighbour to what can be seen of the battery there are 18 + 15 + 0.125 · 17.
-            let left = 9.0 + volume_shift(glyph, 15.0, Some((&b, 17.0)));
-            let right = 18.0 + 15.0 + 0.125 * 17.0 - left - wide * 15.0;
+            // From the square of its left neighbour to what can be seen of the battery there are twice the gap, 15 and 0.125 · 17.
+            let left = 19.0 + volume_shift(glyph, 15.0, Some((&b, 17.0)));
+            let right = 38.0 + 15.0 + 0.125 * 17.0 - left - wide * 15.0;
             assert!((left - right).abs() < 0.02, "{left} {right}");
         }
-        assert_eq!(volume_shift(g::VOLUME[3], 15.0, None), 0.0);
+        // Without a battery the bell comes next.
+        assert!((volume_shift(g::VOLUME[3], 15.0, None) - 0.45).abs() < 0.01);
     }
     #[test]
     fn show_desktop_is_a_button_without_a_panel() {
