@@ -402,7 +402,20 @@ mod tests {
     }
     fn song() -> Option<bardeck_platform::media::Track> {
         let at = std::time::Instant::now();
-        Some(bardeck_platform::media::Track { app: "a".into(), title: "b".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 9.0, at, can_next: true, can_prev: true, can_seek: true, sources: 1 })
+        Some(bardeck_platform::media::Track {
+            app: "a".into(),
+            title: "b".into(),
+            artist: String::new(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 9.0,
+            at,
+            can_next: true,
+            can_prev: true,
+            can_seek: true,
+            sources: 1,
+        })
     }
 
     #[test]

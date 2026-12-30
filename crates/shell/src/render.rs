@@ -100,7 +100,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             let start = st.now - 60;
             st.own[0] = OwnEvent { title: "Call mum".into(), start, remind: Some(start) };
             (st.track, st.code) = (None, None);
-            if name.starts_with("pill") { What::Island(Island::Pill) } else { What::Clock }
+            if name.starts_with("pill") {
+                What::Island(Island::Pill)
+            } else {
+                What::Clock
+            }
         }
         "notes" | "notes-many" => {
             if name == "notes-many" {

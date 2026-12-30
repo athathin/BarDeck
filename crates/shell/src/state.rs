@@ -1393,7 +1393,9 @@ mod tests {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true });
         let d = Date::new(2026, 12, 24);
         st.now = d.at(600);
-        st.events = [("Today", 0, 700), ("Party", 1, 1200), ("Trip", 9, 480)].map(|(t, n, m)| Event { title: t.into(), place: String::new(), start: d.add(n).at(m), end: d.add(n).at(m + 60), all_day: false }).to_vec();
+        st.events = [("Today", 0, 700), ("Party", 1, 1200), ("Trip", 9, 480)]
+            .map(|(t, n, m)| Event { title: t.into(), place: String::new(), start: d.add(n).at(m), end: d.add(n).at(m + 60), all_day: false })
+            .to_vec();
         st.own = vec![OwnEvent { title: "Dentist".into(), start: d.add(2).at(540), remind: None }];
         let todo = |t: &str, n, done| Todo { text: t.into(), done, day: d.add(n) };
         st.todos = vec![todo("Milk", 0, false), todo("Pack", 2, false), todo("Done", 2, true)];

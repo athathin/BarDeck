@@ -1685,7 +1685,10 @@ impl App {
         self.check_strips();
     }
     fn check_strips(&mut self) {
-        let again = self.screens.iter_mut().fold(false, |again, s| s.check_strip(&self.st) || again);
+        let mut again = false;
+        for s in &mut self.screens {
+            again |= s.check_strip(&self.st);
+        }
         if again {
             self.later(Tick::Strip, 1050);
         }

@@ -1134,12 +1134,25 @@ mod tests {
         let (at, soon) = (Instant::now(), Instant::now() + Duration::from_secs(60));
         let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
         let wide = |st: &State| size(st, &sh, ctx, Island::Pill).0;
-        let new = || State::new(Default::default(), look.clone());
+        let new = || State::new(Default::default(), look);
         let mut all = vec![new()];
         for (title, wave) in [("a", true), ("A very long title of a song that never seems to end at all", true), ("a", false)] {
             let mut st = new();
             st.cfg.look.wave = wave;
-            st.track = Some(Track { app: "a".into(), title: title.into(), artist: "b".into(), cover: None, playing: true, position: 0.0, duration: 9.0, at, can_next: true, can_prev: true, can_seek: true, sources: 1 });
+            st.track = Some(Track {
+                app: "a".into(),
+                title: title.into(),
+                artist: "b".into(),
+                cover: None,
+                playing: true,
+                position: 0.0,
+                duration: 9.0,
+                at,
+                can_next: true,
+                can_prev: true,
+                can_seek: true,
+                sources: 1,
+            });
             all.push(st);
         }
         let mut st = new();

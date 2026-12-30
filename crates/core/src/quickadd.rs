@@ -33,7 +33,12 @@ fn means_day(toks: &[&str], at: usize) -> bool {
     if before == "the" {
         return false;
     }
-    match &toks[at + 1..] {
+    // "Dentist wed at 3pm": the word belongs to the time.
+    let rest = match &toks[at + 1..] {
+        [w, rest @ ..] if !rest.is_empty() && ["at", "@", "o"].contains(&low(w).as_str()) => rest,
+        rest => rest,
+    };
+    match rest {
         [] => true,
         [t] => time(&low(t)).is_some(),
         [n, ap] => {
@@ -67,8 +72,33 @@ fn time(tok: &str) -> Option<i64> {
     ((0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 60 + m)
 }
 
+const MONTHS: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/// "5 January", "5th Jan", "January 5, 2028" at the start of these words, and how many of them that takes. Without a year it is
+/// the next such day.
+fn date(toks: &[&str], today: Date) -> Option<(Date, usize)> {
+    let low = |i: usize| toks.get(i).map(|t| t.trim_matches([',', ';', '.']).to_lowercase());
+    let month = |w: &str| MONTHS.iter().position(|m| *m == w || w.len() >= 3 && w == &m[..3] || w == "sept" && *m == "september").map(|m| m as i64 + 1);
+    let number = |w: &str| {
+        let digits = ["st", "nd", "rd", "th"].iter().find_map(|e| w.strip_suffix(e)).unwrap_or(w);
+        digits.parse::<i64>().ok().filter(|d| (1..=31).contains(d))
+    };
+    let (a, b) = (low(0)?, low(1)?);
+    let (d, m) = number(&a).zip(month(&b)).or_else(|| number(&b).zip(month(&a)))?;
+    let year = low(2).and_then(|y| y.parse::<i64>().ok()).filter(|y| (2000..2100).contains(y));
+    let on = |y: i64| Some(Date::new(y as _, m as _, 1)).filter(|f| d <= f.month_len() as i64).map(|f| f.add(d - 1));
+    let day = match year {
+        Some(y) => on(y)?,
+        // The 29th of February may be some years away.
+        None => (0..8).filter_map(|n| on(today.y as i64 + n)).find(|x| x.days() >= today.days())?,
+    };
+    Some((day, 2 + year.is_some() as usize))
+}
+
 pub fn parse(text: &str, today: Date) -> Option<Entry> {
     let mut day = today;
+    // "Tonight at 8:30" is not in the morning.
+    let (mut evening, mut said) = (false, false);
     let mut minutes = None;
     let mut words: Vec<&str> = Vec::new();
     // "12.50" may be a price. It is a time next to a day or after "at", so until then it stays a word: its place, and the time.
@@ -81,11 +111,25 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
         let low = raw.trim_matches([',', ';']).to_lowercase();
         i += 1;
         let beside_day = std::mem::take(&mut after_day);
+        if day == today {
+            if let Some((d, n)) = date(&toks[i - 1..], today) {
+                (day, after_day) = (d, true);
+                i += n - 1;
+                drop_joiner(&mut words);
+                continue;
+            }
+            let this = low == "this" && toks.get(i).is_some_and(|t| t.trim_matches([',', ';']).eq_ignore_ascii_case("evening"));
+            if this || low == "tonight" {
+                (evening, after_day) = (true, true);
+                i += this as usize;
+                continue;
+            }
+        }
         if minutes.is_none() {
             // "3 pm"
             if let Some(next) = toks.get(i).map(|t| t.to_lowercase()).filter(|t| t == "pm" || t == "am") {
                 if let Some(m) = time(&format!("{low}{next}")) {
-                    minutes = Some(m);
+                    (minutes, said) = (Some(m), true);
                     i += 1;
                     drop_joiner(&mut words);
                     continue;
@@ -97,7 +141,7 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
                     words.push(raw);
                     continue;
                 }
-                minutes = Some(m);
+                (minutes, said) = (Some(m), low.ends_with('m'));
                 drop_joiner(&mut words);
                 continue;
             }
@@ -124,6 +168,9 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
             }
         }
         words.push(raw);
+    }
+    if evening && !said {
+        minutes = minutes.map(|m| if (5 * 60..12 * 60).contains(&m) { m + 12 * 60 } else { m });
     }
     let title = words.join(" ").trim_matches([',', ' ']).to_string();
     (!title.is_empty()).then_some(Entry { title, day, minutes })
@@ -213,6 +260,9 @@ pub fn duration(text: &str) -> Option<i64> {
                 return None;
             }
             num.push(c);
+        } else if c == '.' && num.is_empty() && unit.is_empty() {
+            // ".5h"
+            num.push_str("0.");
         } else if matches!(c, '.' | ',') && !num.is_empty() && unit.is_empty() {
             // "1.5h", or "2,5 min" the way it is written in Polish.
             num.push(c);
@@ -266,6 +316,34 @@ mod tests {
         assert_eq!(p("buy milk"), Some(("buy milk".into(), t, None)));
     }
     #[test]
+    fn dates_and_evenings() {
+        let t = Date::new(2026, 12, 24); // Thursday
+        let p = |s: &str| parse(s, t).map(|e| (e.title, e.day, e.minutes)).unwrap();
+        let dentist = |day: Date, m: Option<i64>| ("Dentist".to_string(), day, m);
+        for (s, day, m) in [
+            ("Dentist 5 January", Date::new(2027, 1, 5), None),
+            ("Dentist on January 5th at 15:00", Date::new(2027, 1, 5), Some(900)),
+            ("Dentist 5 Jan 9.30", Date::new(2027, 1, 5), Some(570)),
+            ("Dentist May 5, 2028", Date::new(2028, 5, 5), None),
+            ("Dentist 24 december", t, None),
+            ("Dentist 29 Feb", Date::new(2028, 2, 29), None),
+            ("Dentist tonight at 8:30", t, Some(1230)),
+            ("Dentist at 8:30 tonight", t, Some(1230)),
+            ("Dentist this evening 7:15", t, Some(1155)),
+            ("Dentist tonight 20:30", t, Some(1230)),
+            ("Dentist tonight 8:30 am", t, Some(510)),
+            ("Dentist wed at 3pm", t.add(6), Some(900)),
+            ("Dentist fri @ 3:30 pm", t.add(1), Some(930)),
+        ] {
+            assert_eq!(p(s), dentist(day, m), "{s}");
+        }
+        for s in ["Buy 31 February mugs", "Ask if we may 40", "March to the 5 lakes", "They sat at 5 tables"] {
+            assert_eq!(p(s), (s.to_string(), t, None));
+        }
+        let e = wish("remind me tonight at 8:30 to call mum", t.at(600)).unwrap();
+        assert_eq!((e.title.as_str(), e.day, e.minutes), ("Call mum", t, Some(1230)));
+    }
+    #[test]
     fn a_price_is_not_a_time() {
         let t = Date::new(2026, 12, 24); // Thursday
         let p = |s: &str| parse(s, t).map(|e| (e.title, e.day, e.minutes)).unwrap();
@@ -316,6 +394,7 @@ mod tests {
             ("abc", 0),
             ("99999999999999999999h", 0),
             ("1.5h", 5400),
+            (".5h", 1800),
             ("2,5 min", 150),
             ("0.5 h 10m", 2400),
             ("1..5h", 0),

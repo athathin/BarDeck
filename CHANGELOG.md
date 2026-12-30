@@ -15,7 +15,7 @@ Changed:
 
 New:
 - Hibernate, between Sleep and Sign out in the power menu, in Win+X and in search, on computers that can do it.
-- Reminders: what you add with a time shows up on the bar when it is time, and stays until you choose "Done" or "In 10 min". "Remind me in 20 minutes to…" works too. Reminders of PlanDeck still come from PlanDeck. To switch them off: Settings › Home panel.
+- Reminders: what you add with a time shows up on the bar when it is time, and stays until you choose "Done" or "In 10 min". "Remind me in 20 minutes to…", "tonight at 8:30" and "5 January" work too. Reminders of PlanDeck still come from PlanDeck. To switch them off: Settings › Home panel.
 - "Full menu at once" (Settings › Appearance): a right click on the desktop or a file opens the full menu in BarDeck's look, without the short menu of Windows 11 and its "Show more options". Off until you switch it on, and it works once Explorer has started again.
 - The desktop's menu has everything in one place: first what the menu of Windows 11 has, in its order and with its icons, then what programs added to the full one. Commands that apps have only in the menu of Windows 11, like PowerRename, are there too.
 
