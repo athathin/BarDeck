@@ -1,7 +1,7 @@
 //! Notifications that other apps show.
 use crate::sqlite::Db;
 use crate::Post;
-use bardeck_core::toast::{face, lines, link, phone, Face, Phone};
+use bardeck_core::toast::{face, lines, link, phone, tag_words, tell, Face, Phone, Tell};
 use std::collections::HashSet;
 use std::ffi::CStr;
 use std::path::{Path, PathBuf};
@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, SystemTime};
 use windows::core::*;
+use windows::Win32::System::Com::{CoAllowSetForegroundWindow, CoCreateInstance, CLSCTX_LOCAL_SERVER};
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+use windows::Win32::UI::Notifications::INotificationActivationCallback;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
 
@@ -24,6 +27,8 @@ pub struct Note {
     pub face: Option<Face>,
     /// Where a click leads, when the notification says so itself.
     pub link: Option<String>,
+    /// Or what its program wants to hear, to find the right place by itself.
+    pub tell: Option<Tell>,
     /// What else can be done with one of the phone.
     pub phone: Option<Phone>,
 }
@@ -52,11 +57,12 @@ pub enum Cmd {
 /// out the pictures. `None` when the list cannot be read or looks different than expected. `known` are those
 /// from the last time.
 fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
-    const ONE: &CStr = c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
+    const ONE: &CStr =
+        c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime, n.Tag FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
     let db = Db::open(&store()?)?;
     let mut out = vec![];
     for id in ids {
-        let Some([xml, sender, at]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 3]>::try_from(r).ok()) else { continue };
+        let Some([xml, sender, at, tag]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 4]>::try_from(r).ok()) else { continue };
         let mut lines = lines(&xml);
         let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
         out.push(Note {
@@ -69,6 +75,7 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
             face: face(&xml),
             link: link(&xml),
+            tell: tell(&xml, &tag),
         });
     }
     Some(out)
@@ -145,8 +152,32 @@ fn ask(n: &UserNotification) -> Result<Note> {
         at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
         face: None,
         link: None,
+        tell: None,
         phone: None,
     })
+}
+
+/// Tell a program which of its notifications was clicked, so that it can go to the right place, as the banners of Windows do.
+/// It is started if it does not run. `false` when it named nobody to tell, or would not know what is meant.
+pub fn clicked(aumid: &str, what: &Tell) -> bool {
+    let Some(class) = crate::apps::listener(aumid) else { return false };
+    let words = match what {
+        Tell::Words(w) => Some(w.clone()),
+        Tell::Name(n) => tag_words(n).filter(|_| by_name(&class)),
+    };
+    words.is_some_and(|w| pass_on(&class, aumid, &w).is_ok())
+}
+/// Whether this class goes by the names of notifications. Electron writes this about each that it registers.
+fn by_name(class: &GUID) -> bool {
+    crate::util::reg_text(HKEY_CURRENT_USER, &format!(r"Software\Classes\CLSID\{{{class:?}}}"), "").is_some_and(|name| name == "Electron Notification Activator")
+}
+fn pass_on(class: &GUID, aumid: &str, words: &str) -> Result<()> {
+    unsafe {
+        let who: INotificationActivationCallback = CoCreateInstance(class, None, CLSCTX_LOCAL_SERVER)?;
+        // It may come to the front.
+        let _ = CoAllowSetForegroundWindow(&who, None);
+        who.Activate(&HSTRING::from(aumid), &HSTRING::from(words), &[])
+    }
 }
 
 /// Not everything that is removed goes at once, or at all: Windows may keep handing it back. So what the user got rid of is
@@ -271,6 +302,41 @@ pub fn start(post: Post<Event>, on: bool) -> Sender<Cmd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Notifications::*;
+    /// Stands for a program that listens to clicks.
+    #[implement(INotificationActivationCallback)]
+    struct Ear(std::sync::mpsc::Sender<(String, String)>);
+    impl INotificationActivationCallback_Impl for Ear_Impl {
+        fn Activate(&self, app: &PCWSTR, words: &PCWSTR, _: *const NOTIFICATION_USER_INPUT_DATA, _: u32) -> Result<()> {
+            let _ = unsafe { self.0.send((app.to_string()?, words.to_string()?)) };
+            Ok(())
+        }
+    }
+    #[implement(IClassFactory)]
+    struct Door(INotificationActivationCallback);
+    impl IClassFactory_Impl for Door_Impl {
+        fn CreateInstance(&self, _: Ref<IUnknown>, iid: *const GUID, out: *mut *mut std::ffi::c_void) -> Result<()> {
+            unsafe { self.0.query(iid, out).ok() }
+        }
+        fn LockServer(&self, _: BOOL) -> Result<()> {
+            Ok(())
+        }
+    }
+    #[test]
+    fn the_program_hears_of_a_click() {
+        let class = GUID::from_u128(0x3f0c1a52_7d6e_4b1c_9a57_52c1d90e6b11 ^ std::process::id() as u128);
+        let (tx, rx) = channel();
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            assert!(pass_on(&class, "Some.App", "a").is_err(), "nobody listens yet");
+            let door: IClassFactory = Door(Ear(tx).into()).into();
+            let open = CoRegisterClassObject(&class, &door, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE).unwrap();
+            pass_on(&class, "Some.App", "action=open&chat=7").unwrap();
+            CoRevokeClassObject(open).unwrap();
+        }
+        assert_eq!(rx.try_recv().unwrap(), ("Some.App".to_string(), "action=open&chat=7".to_string()));
+    }
     #[test]
     fn numbers_on_icons() {
         assert_eq!(

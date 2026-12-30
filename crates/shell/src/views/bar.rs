@@ -156,6 +156,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                         To::Sender => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
                         To::Update => Act::Open(What::Update),
+                        To::Event(_) => Act::Toggle(What::Clock),
+                        // One click on what has just come up is no place to run a program.
+                        To::File(p) if bardeck_core::downloads::starts_something(p) => Act::Reveal(p.clone()),
+                        To::File(p) => Act::Url(p.clone()),
                     },
                 )
             }
@@ -697,7 +701,7 @@ fn phone(f: &mut Flow, st: &State) {
         OnPhone::Talk => talking(f, st),
         OnPhone::Note => {
             if let Some(t) = &st.phone_toast {
-                note(f, st, &t.note, 230.0);
+                note(f, st, &t.note, &t.to, 230.0);
             }
         }
         OnPhone::Rest => battery(f, st),
@@ -744,10 +748,16 @@ fn lines(r: Rect) -> (Rect, Rect) {
     (rect(r.x, r.cy() - 17.0, r.w, 18.0), rect(r.x, r.cy(), r.w, 16.0))
 }
 /// A notification that has just come, with at most that much text.
-fn note(f: &mut Flow, st: &State, n: &bardeck_platform::notify::Note, most: f32) {
+fn note(f: &mut Flow, st: &State, n: &bardeck_platform::notify::Note, to: &To, most: f32) {
     let c = f.c;
     f.gap(16.0);
     f.add(32.0, |ui, r| match bardeck_core::color::Color::parse(&n.body) {
+        _ if matches!(to, To::File(_)) => {
+            if let To::File(p) = to {
+                ui.picture(&IconRef::File(p.clone()), r.center(32.0, 32.0));
+            }
+        }
+        _ if matches!(to, To::Event(_)) => ui.p.icon(g::CALENDAR, r, 20.0, c.accent),
         _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
         Some(picked) => ui.p.fill(r.center(30.0, 30.0), 8.0, picked),
         None if n.app == bardeck_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
@@ -764,6 +774,17 @@ fn note(f: &mut Flow, st: &State, n: &bardeck_platform::notify::Note, most: f32)
     if let Some((glyph, label, act)) = super::deck::answer(st, n) {
         f.add(32.0, |ui, r| {
             ui.icon_button(r.center(28.0, 28.0), glyph, &label, act);
+        });
+    }
+    if let To::Event(Some(link)) = to {
+        f.add(62.0, |ui, r| {
+            ui.button(r.center(62.0, 32.0), None, "Join", Kind::Primary, Act::Join(link.clone()));
+        });
+        f.gap(6.0);
+    }
+    if let To::File(p) = to {
+        f.add(30.0, |ui, r| {
+            ui.icon_button(r.center(28.0, 28.0), g::FOLDER, "Show in folder", Act::Reveal(p.clone())).tip = Some("Show in folder".into());
         });
     }
     // All of them are in the list and in the menu.
@@ -970,7 +991,7 @@ fn said(f: &mut Flow, st: &State) {
         }
         Pill::Toast => {
             if let Some(t) = &st.toast {
-                note(f, st, &t.note, 330.0);
+                note(f, st, &t.note, &t.to, 330.0);
             }
         }
         Pill::Reminder(i) => reminder(f, st, i),
@@ -1176,7 +1197,7 @@ mod tests {
         all.push(st);
         for title in ["Tea", "A meeting about a great many things that could have been a letter"] {
             let mut st = new();
-            st.events = vec![bardeck_core::ics::Event { title: title.into(), place: String::new(), start: st.now + 600, end: st.now + 900, all_day: false }];
+            st.events = vec![bardeck_core::ics::Event { title: title.into(), place: String::new(), start: st.now + 600, end: st.now + 900, all_day: false, link: None }];
             assert!(matches!(st.pill(), Pill::Next(..)));
             all.push(st);
         }

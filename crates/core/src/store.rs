@@ -34,10 +34,35 @@ pub fn read(path: &Path) -> Option<String> {
 /// Reads a file, or gives the default. A file that makes no sense is kept as `.bad`.
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     let Some(text) = read(path) else { return T::default() };
-    serde_json::from_str(&text).unwrap_or_else(|_| {
-        let _ = std::fs::rename(path, path.with_extension("bad"));
-        T::default()
-    })
+    if let Ok(all) = serde_json::from_str(&text) {
+        return all;
+    }
+    let rest = serde_json::from_str(&text).ok().and_then(sound);
+    let bad = path.with_extension("bad");
+    // What was left out is still there.
+    let _ = if rest.is_some() { std::fs::copy(path, bad).map(drop) } else { std::fs::rename(path, bad) };
+    rest.unwrap_or_default()
+}
+/// What there is without the entries that do not fit, in the list itself or in the lists of an object.
+fn sound<T: DeserializeOwned>(mut all: serde_json::Value) -> Option<T> {
+    let fits = |v: serde_json::Value| serde_json::from_value::<T>(v).is_ok();
+    match &mut all {
+        serde_json::Value::Array(list) => list.retain(|x| fits(serde_json::Value::Array(vec![x.clone()]))),
+        serde_json::Value::Object(o) => {
+            // Each entry is tried alone, next to what is no list.
+            let mut rest = o.clone();
+            rest.values_mut().filter_map(serde_json::Value::as_array_mut).for_each(Vec::clear);
+            for (key, list) in o.iter_mut().filter_map(|(k, v)| Some((k, v.as_array_mut()?))) {
+                list.retain(|x| {
+                    let mut one = rest.clone();
+                    one.insert(key.clone(), serde_json::Value::Array(vec![x.clone()]));
+                    fits(serde_json::Value::Object(one))
+                });
+            }
+        }
+        _ => {}
+    }
+    serde_json::from_value(all).ok()
 }
 
 pub fn save<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
@@ -80,6 +105,7 @@ impl KeptTimer {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Todo {
     pub text: String,
+    #[serde(default)]
     pub done: bool,
     pub day: Date,
 }
@@ -119,6 +145,19 @@ impl ScreenTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn one_bad_entry_does_not_cost_the_list() {
+        let p = std::env::temp_dir().join(format!("bardeck-entry-{}.json", std::process::id()));
+        let bad = p.with_extension("bad");
+        let day = r#"{"y":2026,"m":12,"d":24}"#;
+        std::fs::write(&p, format!(r#"[{{"text":"a","done":true,"day":{day}}},{{"text":"no day"}},{{"text":"b","day":{day}}},7]"#)).unwrap();
+        let v: Vec<Todo> = load(&p);
+        assert_eq!(v.iter().map(|t| (t.text.as_str(), t.done)).collect::<Vec<_>>(), [("a", true), ("b", false)]);
+        assert!(p.exists() && bad.exists(), "what was left out is still somewhere");
+        std::fs::write(&p, "{ not json").unwrap();
+        assert!(load::<Vec<Todo>>(&p).is_empty() && !p.exists() && bad.exists());
+        let _ = std::fs::remove_file(&bad);
+    }
     #[test]
     fn a_timer_goes_on() {
         let t = KeptTimer { total: 600, left: 90_000, at: 1000, paused: false, focus: true };

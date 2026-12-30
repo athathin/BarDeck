@@ -346,6 +346,8 @@ pub struct SearchCfg {
 #[serde(default)]
 pub struct Alerts {
     pub do_not_disturb: bool,
+    /// Quiet while others can see the screen.
+    pub quiet_shared: bool,
     /// Some are shown while the others wait: those in `through`.
     pub let_through: bool,
     pub through: Vec<Through>,
@@ -357,6 +359,8 @@ pub struct Alerts {
     pub agents: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
+    /// A file that was downloaded can be opened from the pill.
+    pub downloads: bool,
     /// A notification can be told to come back later.
     pub snooze: bool,
     pub muted: Vec<String>,
@@ -391,7 +395,11 @@ pub struct Games {
 pub struct Feeds {
     pub github: String,
     pub calendars: Vec<String>,
+    /// So many minutes before something in them begins the pill tells; 0 for never.
+    pub remind_minutes: i64,
     pub clipboard: bool,
+    /// Leave out what looks like a password, a key or a token.
+    pub skip_secrets: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -604,6 +612,7 @@ impl Default for Alerts {
     fn default() -> Self {
         Self {
             do_not_disturb: false,
+            quiet_shared: true,
             let_through: true,
             through: vec![],
             through_full: false,
@@ -612,6 +621,7 @@ impl Default for Alerts {
             seconds: 6,
             agents: Agents::Off,
             shots: true,
+            downloads: true,
             snooze: true,
             muted: vec![],
             unplug_at: 80,
@@ -625,7 +635,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
+        Self { github: String::new(), calendars: vec![], remind_minutes: 10, clipboard: true, skip_secrets: true }
     }
 }
 

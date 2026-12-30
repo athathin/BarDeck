@@ -16,10 +16,24 @@ Changed:
 New:
 - Hibernate, between Sleep and Sign out in the power menu, in Win+X and in search, on computers that can do it.
 - Reminders: what you add with a time shows up on the bar when it is time, and stays until you choose "Done" or "In 10 min". "Remind me in 20 minutes to…", "tonight at 8:30" and "5 January" work too. Reminders of PlanDeck still come from PlanDeck. To switch them off: Settings › Home panel.
+- Events in the calendars you added are announced 10 minutes before they begin, with a "Join" button when it is a video call (Meet, Teams, Zoom and others). The same button is in the calendar panel. 5 or 30 minutes, or never: Settings › Home panel.
+- While others can see your screen, the pill stays quiet: no messages, login codes or reminders on it until you stop sharing. They wait in the home panel. This works with programs that share through Windows, like Discord, with presentations, with a projector that shows the same picture, and with BarDeck's own recording. To switch it off: Settings › Notifications.
+- What looks like a password, an access key or a token is no longer kept in the clipboard list. To switch it off: Settings › Privacy.
+- A finished download shows in the pill: click to open it, or show it in its folder. Programs are only shown in their folder, never started. To switch it off: Settings › Notifications.
 - "Full menu at once" (Settings › Appearance): a right click on the desktop or a file opens the full menu in BarDeck's look, without the short menu of Windows 11 and its "Show more options". Off until you switch it on, and it works once Explorer has started again.
 - The desktop's menu has everything in one place: first what the menu of Windows 11 has, in its order and with its icons, then what programs added to the full one. Commands that apps have only in the menu of Windows 11, like PowerRename, are there too.
 
 Fixed:
+- A click on a notification goes to the right place, like the chat the message is from, and no longer only opens the program.
+- Login codes: an order number or an amount in the same message is no longer taken for the code.
+- A link in a notification can no longer start a search on another computer or a troubleshooter of Windows.
+- The volume keys together with Ctrl, Shift or Alt reach the programs that use them as shortcuts.
+- Something copied is no longer missed while another program holds the clipboard for a moment.
+- One damaged entry no longer empties the whole list of to-dos or events. The others stay, and a copy of the damaged file is kept.
+- Sleep works on laptops that only know Modern Standby.
+- The memory of a program is the number Task Manager shows, and the power mode shown is the one you chose.
+- Timers understand "1h 30", "1h30" and "1:30:00". The calculator understands capitals and "e", and gives no answer where there is none, like 1/(1/0).
+- Calendars that write their times with a small "z" are no longer some hours off.
 - Maximised windows no longer go behind the bar on a second screen. Windows sometimes ignored the space BarDeck asked for there while it started; BarDeck now looks whether it got it, and asks again.
 - A right click on an app or file in Start, on a desktop at the top of Win+Tab, or on a picture or anything else in the clipboard list opens its menu at the pointer, and not in the middle of the panel.
 - A right click between the tiles and tray icons of the quick settings opens nothing. Before, a menu came up that was about other things.

@@ -304,7 +304,9 @@ impl Machine {
             }
             _ => {}
         }
-        if on.volume && !self.win {
+        // Together with another key they can be the shortcut of a program, and Windows takes them for the volume if nobody does.
+        let plain = !self.win && !self.alt && !self.shift && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize];
+        if on.volume && plain {
             let k = match v {
                 VK_VOLUME_UP => Some(Key::VolumeUp),
                 VK_VOLUME_DOWN => Some(Key::VolumeDown),
@@ -843,6 +845,15 @@ mod tests {
         assert!(v.iter().all(|v| *v == Verdict::default()));
         let v = run(&mut Machine::default(), &On { win: false, ..ALL }, &[(CTRL, true), (ESC, true), (ESC, false), (CTRL, false)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
+    #[test]
+    fn volume_keys_with_another_one_are_left_to_whoever_wants_them() {
+        const UP: u16 = VK_VOLUME_UP.0;
+        for with in [VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT, VK_LMENU].map(|v| v.0) {
+            let v = run(&mut Machine::default(), &ALL, &[(with, true), (UP, true), (UP, false), (with, false), (UP, true), (UP, false)]);
+            assert_eq!(v.iter().map(|v| (v.swallow, v.key)).collect::<Vec<_>>()[1..3], [(false, None); 2], "{with:#x}");
+            assert_eq!((v[4].swallow, v[4].key, v[5].swallow), (true, Some(Key::VolumeUp), true), "{with:#x}");
+        }
     }
     #[test]
     fn everything_off_changes_nothing() {

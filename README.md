@@ -28,7 +28,7 @@ BarDeck takes the place of the Windows 11 taskbar, the Start menu, Alt+Tab and t
 ## Everything it does
 
 - **The bar**: islands for apps, date and weather, memory, processor, graphics cards, disks, network, screen time and more. Drag to reorder; on every screen, top or bottom; it can hide by itself.
-- **The pill**: music with a live sound wave, timer, next event, notifications, login codes to copy, microphone and camera in use. A click opens the home panel.
+- **The pill**: music with a live sound wave, timer, next event with a button to join the call, notifications, finished downloads, login codes to copy, microphone and camera in use. It stays quiet while others see your screen. A click opens the home panel.
 - **Start and search** (Win): apps, games, settings, sums, the web, and files on every built-in drive while you type.
 - **Windows**: live previews that can be dragged to another screen, Alt+Tab with a filter, parts of the screen (Win+Z), saved window groups.
 - **Clipboard** (Win+V), **emoji and GIFs** (Win+.), **screenshots** (Win+Shift+S), **text from the screen** (Win+Shift+T), **screen recording** (Win+Shift+R).
@@ -83,7 +83,7 @@ There is no telemetry and no account. GitHub is asked once a day for a new versi
 | TVmaze | the name of a series on Netflix, once you switch on *Names of later episodes* |
 | AI plan limits | the `https://` addresses you add, if any |
 
-Login codes are found by looking at notifications on your computer, and stay there. The list of your files stays on your computer (`names.dat`), and so does the clipboard list. Its texts are locked with your Windows account (`stash.dat`); its pictures are ordinary files, so they can be dragged into other programs. It can be switched off, and leaves out what password managers mark as private. AI plan limits come from files T3 Code and Codex keep on your computer and from the
+Login codes are found by looking at notifications on your computer, and stay there. The list of your files stays on your computer (`names.dat`), and so does the clipboard list. Its texts are locked with your Windows account (`stash.dat`); its pictures are ordinary files, so they can be dragged into other programs. It can be switched off, and leaves out what password managers mark as private and what looks like a password or a key. AI plan limits come from files T3 Code and Codex keep on your computer and from the
 status line of Claude Code, which you can connect in the settings; BarDeck never signs in anywhere for them. The pictures of
 people in notifications come from the list of notifications Windows keeps.
 

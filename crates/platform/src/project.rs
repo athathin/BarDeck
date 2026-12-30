@@ -50,6 +50,12 @@ fn paths(which: QUERY_DISPLAY_CONFIG_FLAGS, topology: Option<*mut DISPLAYCONFIG_
         Some(paths)
     }
 }
+/// Do two screens show the same picture, as a laptop and a projector do?
+pub fn duplicated() -> bool {
+    let paths = paths(QDC_ONLY_ACTIVE_PATHS, None).unwrap_or_default();
+    let source = |p: &DISPLAYCONFIG_PATH_INFO| (p.sourceInfo.adapterId.HighPart, p.sourceInfo.adapterId.LowPart, p.sourceInfo.id);
+    paths.iter().enumerate().any(|(i, p)| paths[..i].iter().any(|q| source(q) == source(p)))
+}
 /// Takes as long as the screens need, so not for the interface. `false` if they do not go along.
 pub fn set(w: Way) -> bool {
     let to = match w {

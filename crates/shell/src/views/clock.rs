@@ -198,6 +198,9 @@ fn planned(ui: &mut Ui, p: &Planned, mut r: Rect) {
             }
         }
     }
+    if let Some(link) = p.link.as_ref().filter(|_| !past) {
+        ui.button(r.cut_right(58.0).center(52.0, 26.0), None, "Join", Kind::Primary, Act::Join(link.clone()));
+    }
     let w = ui.p.measure(&p.title, 13.0, 400).min(r.w);
     ui.text(&p.title, r, 13.0, 400, if past { c.dim } else { c.text });
     if !p.place.is_empty() && r.w - w > 60.0 {

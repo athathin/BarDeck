@@ -394,6 +394,11 @@ fn rows(l: &mut List, p: Page) {
             l.section("What the clock opens");
             l.toggle("Reminders", "What you add with a time shows up on the bar then, also during Do not disturb", cfg.home.remind, |c| c.home.remind ^= true);
             l.toggle("To do", "", cfg.home.todo, |c| c.home.todo ^= true);
+            l.pick(
+                "Before events of your calendars",
+                "PlanDeck reminds of its own",
+                picks!(cfg.feeds.remind_minutes, feeds.remind_minutes; "Never" => 0, "5 min" => 5, "10 min" => 10, "30 min" => 30),
+            );
             l.section("Clocks of other places");
             for (n, x) in cfg.home.clocks.iter().enumerate() {
                 l.button(&x.name, &x.zone, "Remove", Act::Set(Rc::new(move |c| drop(c.home.clocks.remove(n)))));
@@ -427,6 +432,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Alerts => {
             l.section("Notifications");
             l.toggle("Do not disturb", "New ones wait quietly in the home panel", cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
+            l.toggle("Quiet while the screen is shared", "Or recorded, or shown the same by a projector", cfg.alerts.quiet_shared, |c| c.alerts.quiet_shared ^= true);
             l.toggle("Let some through", "Chosen with the right button on a notification", cfg.alerts.let_through, |c| c.alerts.let_through ^= true);
             if cfg.alerts.let_through && !cfg.alerts.through.is_empty() {
                 l.toggle("Over full screen windows too", "Except games, if the bar steps aside for them", cfg.alerts.through_full, |c| c.alerts.through_full ^= true);
@@ -440,6 +446,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick("For how long", "", picks!(cfg.alerts.seconds, alerts.seconds; "4 s" => 4, "6 s" => 6, "10 s" => 10, "20 s" => 20));
             l.toggle("Offer login codes", "A code from a message is one click from the clipboard", cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle("Screenshots", "They wait in the pill for a moment, to be dragged where you need them", cfg.alerts.shots, |c| c.alerts.shots ^= true);
+            l.toggle("Downloads", "A finished file shows in the pill, to open it", cfg.alerts.downloads, |c| c.alerts.downloads ^= true);
             l.toggle("Remind me later", "The right button on a notification sends it away until then", cfg.alerts.snooze, |c| c.alerts.snooze ^= true);
             l.pick("Say when to unplug", "A battery lasts longer when it is not always full", picks!(cfg.alerts.unplug_at, alerts.unplug_at; "Never" => 0, "80%" => 80, "90%" => 90, "100%" => 100));
             l.section("T3 Code");
@@ -696,6 +703,9 @@ fn rows(l: &mut List, p: Page) {
             l.section("What stays here");
             l.note("There is no account and no tracking. Notes, codes, clipboard, screen time and the list of your files live in one folder on this PC and are never sent anywhere.");
             l.toggle("Remember what I copy", "Passwords from password managers are always skipped", cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
+            if cfg.feeds.clipboard {
+                l.toggle("Leave out passwords and keys", "What looks like a password, an access key or a token", cfg.feeds.skip_secrets, |c| c.feeds.skip_secrets ^= true);
+            }
             l.section("What goes online");
             l.note("GitHub is asked once a day for a new version of BarDeck, unless you switch that off under System. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub, the names of what you watch on Netflix (and TVmaze). Web searches open in your browser.");
             l.button("Your data", "", "Open folder", Act::Url(bardeck_platform::util::data_dir().to_string_lossy().into_owned()));

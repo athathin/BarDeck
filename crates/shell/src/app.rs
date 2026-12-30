@@ -466,6 +466,9 @@ impl App {
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
+        if a.st.cfg.alerts.downloads {
+            os::downloads::watch(a.link.post(Msg::Downloaded));
+        }
         os::desktops::watch(a.link.post(Msg::Desktops));
         a.count();
         a.places();
@@ -1382,6 +1385,14 @@ impl App {
                 self.dirty |= topic::AGENDA;
             }
             Msg::Events(_) => {}
+            Msg::Downloaded(d) => self.downloaded(d),
+            // A window that stayed where it was has to be brought. A program that is only starting would open twice.
+            Msg::Told(id, heard) => {
+                let own = self.windows_of(&id);
+                if !heard || !own.is_empty() && !own.contains(&wins::foreground()) {
+                    self.show(&id);
+                }
+            }
             Msg::Github(v) => {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
@@ -2543,8 +2554,12 @@ impl App {
             t.take_if(|t| t.note.id == id);
         }
     }
+    /// Do others see the screen? Asked when there is something to tell, so nobody has to watch for it.
+    fn shared(&self) -> bool {
+        self.st.cfg.alerts.quiet_shared && (self.st.recording.is_some() || os::privacy::shared())
+    }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none()) || self.shared()
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -2565,6 +2580,9 @@ impl App {
             if let Some(d) = bardeck_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app } else { n.title };
                 self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
+                if self.shared() {
+                    return;
+                }
                 self.st.code = Some(Code { digits: d, from, copied: false, until: Instant::now() + CODE });
                 self.dirty |= topic::PILL;
                 return;
@@ -2575,7 +2593,7 @@ impl App {
         if phone && self.st.phone() == OnPhone::Call {
             return;
         }
-        if self.st.cfg.alerts.in_pill && (!self.quiet() || self.st.lets_through(&n)) {
+        if self.st.cfg.alerts.in_pill && (!self.quiet() || self.st.lets_through(&n) && !self.shared()) {
             *(if phone { &mut self.st.phone_toast } else { &mut self.st.toast }) = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
             self.dirty |= topic::NOTES;
         }
@@ -2880,6 +2898,11 @@ impl App {
     /// Say what has become due since the last look. The pill shows it by itself.
     fn remind(&mut self) {
         let (from, to) = (std::mem::replace(&mut self.reminded, self.st.now), self.st.now);
+        // Only asked when there is a reminder it could hide.
+        self.st.shared = false;
+        self.st.shared = self.st.due().is_some() && self.shared();
+        self.dirty |= topic::PILL;
+        self.coming_up(from);
         let due = |e: &&bardeck_core::store::OwnEvent| e.remind.is_some_and(|t| t > from && t <= to);
         let words: Vec<_> = self.st.own.iter().filter(due).map(|e| e.title.clone()).collect();
         if words.is_empty() || !self.st.cfg.home.remind {
@@ -2891,6 +2914,26 @@ impl App {
             }
         }
         crate::uia::announce(self, &words.join(", "));
+    }
+    /// Tell what will begin in the calendars. PlanDeck reminds of its own things itself.
+    fn coming_up(&mut self, last: i64) {
+        let (st, before) = (&self.st, self.st.cfg.feeds.remind_minutes * 60);
+        let next = st.feeds.iter().filter(|e| before > 0 && !e.all_day && bardeck_core::date::soon(e.start, before, last, st.now)).min_by_key(|e| e.start);
+        let Some(e) = next.cloned() else { return };
+        if self.shared() {
+            return;
+        }
+        if !self.quiet() {
+            unsafe {
+                let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
+            }
+        }
+        let when = [self.st.clock(bardeck_core::date::minutes(e.start)), e.place].join("  ");
+        self.say(&e.title, when.trim_end());
+        if let Some(t) = &mut self.st.toast {
+            // Long enough to come back to the desk.
+            (t.to, t.until) = (To::Event(e.link), Instant::now() + Duration::from_secs(60));
+        }
     }
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
@@ -3008,6 +3051,12 @@ impl App {
         if was.deck != now.deck || was.shows(Island::Phone) != now.shows(Island::Phone) {
             self.dirty |= topic::PILL | topic::NOTES;
             self.deck();
+        }
+        if was.alerts.downloads != now.alerts.downloads {
+            os::downloads::stop();
+            if now.alerts.downloads {
+                os::downloads::watch(self.link.post(Msg::Downloaded));
+            }
         }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);

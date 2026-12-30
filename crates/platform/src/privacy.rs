@@ -1,4 +1,4 @@
-//! Which programs are using the microphone or the camera right now.
+//! Which programs are using the microphone or the camera right now, and whether others see the screen.
 use crate::audio::Ears;
 use crate::Post;
 use windows::core::*;
@@ -53,6 +53,12 @@ fn using(what: &str) -> Vec<String> {
     let desktop = format!("{base}\\NonPackaged");
     out.extend(children(&desktop).into_iter().filter(|c| active(&format!("{desktop}\\{c}"))).map(|c| c.replace('#', "\\")));
     out
+}
+
+/// Can others see the screen? Windows knows when a presentation goes on, when a second screen shows the same, and which
+/// programs take the picture of the screen through it. Those that take it from the graphics card go unnoticed.
+pub fn shared() -> bool {
+    crate::wins::presenting() || crate::project::duplicated() || !using("graphicsCaptureProgrammatic").is_empty()
 }
 
 /// Reports now and on every change - sleeps in between.

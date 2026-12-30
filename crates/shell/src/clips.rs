@@ -75,6 +75,9 @@ impl App {
         if !self.st.cfg.feeds.clipboard {
             return;
         }
+        if matches!(&c.kind, StashKind::Text(t) if self.st.cfg.feeds.skip_secrets && bardeck_core::secrets::looks_secret(t)) {
+            return;
+        }
         let shot = c.picture.is_some_and(|p| p.shot);
         // Its editor copies after every stroke. Only the last version is worth keeping.
         let front = wins::foreground();
@@ -91,6 +94,18 @@ impl App {
             self.sketch = Some(id);
         } else if let Some(p) = c.small.filter(|_| shot) {
             self.offer(id, p);
+        }
+    }
+    /// A download is complete: offer to open it.
+    pub fn downloaded(&mut self, d: bardeck_platform::downloads::Download) {
+        let a = &self.st.cfg.alerts;
+        if !a.downloads || !a.in_pill || self.quiet() {
+            return;
+        }
+        let name = std::path::Path::new(&d.path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        self.say(&name, &format!("Downloaded · {}", crate::ui::bytes(d.bytes)));
+        if let Some(t) = &mut self.st.toast {
+            (t.to, t.until) = (To::File(d.path), t.until.max(Instant::now() + Duration::from_secs(10)));
         }
     }
     pub fn keep(&mut self, k: StashKind) {

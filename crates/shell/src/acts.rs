@@ -263,14 +263,22 @@ impl App {
             }
             Act::NoteOpen(id) => {
                 let note = self.st.note(id).cloned();
+                let sender = note.as_ref().map(|n| self.st.sender(n)).unwrap_or_default();
                 self.dismiss(id);
                 match note {
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
+                    Some(notify::Note { tell: Some(t), aumid, .. }) if !aumid.is_empty() => self.tell_sender(sender, aumid, t),
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::Join(link) => {
+                if self.st.toast.as_ref().is_some_and(|t| matches!(t.to, To::Event(_))) {
+                    self.dismiss(0);
+                }
+                self.act(Act::Url(link), at);
+            }
             Act::NotesClear(phone) => {
                 let gone: Vec<u32> = self.st.notes_of(phone).map(|n| n.id).collect();
                 if gone.len() == self.st.heard.len() && gone.len() == self.st.notes.len() {
@@ -553,7 +561,7 @@ impl App {
         }
     }
 
-    fn windows_of(&self, id: &str) -> Vec<isize> {
+    pub fn windows_of(&self, id: &str) -> Vec<isize> {
         self.st.tasks.iter().find(|t| t.id == id).map(|t| t.windows.clone()).unwrap_or_default()
     }
     /// A click on an app: start it, bring it forward, put it away, or go to its next window.
@@ -583,8 +591,22 @@ impl App {
             }
         }
     }
+    /// A click on a notification whose program finds the right place by itself, and comes to the front there.
+    fn tell_sender(&mut self, id: String, aumid: String, what: bardeck_core::toast::Tell) {
+        self.expect();
+        self.close(false);
+        let link = self.link.clone();
+        util::thread("click", move || {
+            let heard = notify::clicked(&aumid, &what);
+            if heard {
+                // Time to come to the front by itself.
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            link.send(crate::jobs::Msg::Told(id, heard));
+        });
+    }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
-    fn show(&mut self, id: &str) {
+    pub fn show(&mut self, id: &str) {
         let Some(w) = bardeck_core::tasks::to_show(&self.windows_of(id), self.st.active) else {
             return self.launch(id.to_string(), false);
         };

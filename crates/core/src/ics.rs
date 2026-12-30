@@ -9,12 +9,40 @@ pub struct Event {
     pub start: i64,
     pub end: i64,
     pub all_day: bool,
+    /// The address, if it is a video call.
+    pub link: Option<String>,
+}
+
+/// The address of a video call in a text. Any other address is somebody's guess at what one might want to read.
+pub fn meeting(text: &str) -> Option<&str> {
+    const HOSTS: [&str; 12] = [
+        "zoom.us",
+        "meet.google.com",
+        "teams.microsoft.com",
+        "teams.live.com",
+        "webex.com",
+        "whereby.com",
+        "meet.jit.si",
+        "gotomeeting.com",
+        "discord.gg",
+        "telemost.yandex.ru",
+        "meeting.tencent.com",
+        "vc.feishu.cn",
+    ];
+    text.match_indices("https://").find_map(|(i, _)| {
+        let end = |c: char| c.is_whitespace() || c.is_control() || matches!(c, '"' | '<' | '>' | '\\' | ')');
+        let url = text[i..].split(end).next()?.trim_end_matches(['.', ',', ';']);
+        let host = url[8..].split(['/', '?', '#']).next()?;
+        // `zoom.us.example.com` and `https://zoom.us@example.com` lead elsewhere.
+        HOSTS.iter().any(|h| host == *h || host.strip_suffix(h).is_some_and(|s| s.ends_with('.') && !s.contains('@'))).then_some(url)
+    })
 }
 
 #[derive(Default, Clone)]
 struct Raw<'a> {
     title: String,
     place: String,
+    link: Option<String>,
     /// By the clocks of its zone. The other times are local seconds.
     start: Option<(i64, bool, Option<&'a Zone>)>,
     end: Option<i64>,
@@ -142,7 +170,7 @@ fn stamp(v: &str, to_local: &dyn Fn(i64) -> i64) -> Option<(i64, bool)> {
         return Some((d.days() * DAY, true));
     }
     let t = d.days() * DAY + n(9, 11)? * 3600 + n(11, 13)? * 60 + n(13, 15)?;
-    Some((if v.ends_with('Z') { to_local(t) } else { t }, false))
+    Some((if v.ends_with(['Z', 'z']) { to_local(t) } else { t }, false))
 }
 
 /// `PT1H30M`, `P2D`, `P1W` → seconds. Negative lengths and months are not lengths an event can have.
@@ -184,7 +212,7 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
     // zone nobody has described is taken as a local one.
     let read = |params: &str, val: &str| {
         let (t, day) = stamp(val, &|u| u)?;
-        let name = if val.ends_with('Z') { Some("UTC") } else { tzid(params) };
+        let name = if val.ends_with(['Z', 'z']) { Some("UTC") } else { tzid(params) };
         Some((t, day, zones.iter().find(|z| !day && name == Some(z.name.as_str()))))
     };
     let here = |t: i64, zone: Option<&Zone>| zone.map_or(t, |z| to_local(z.utc(t)));
@@ -203,7 +231,11 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
         let Some(r) = cur.as_mut().filter(|_| nested == 0) else { continue };
         match name.as_str() {
             "SUMMARY" => r.title = unescape(val),
-            "LOCATION" => r.place = unescape(val),
+            "LOCATION" => {
+                r.place = unescape(val);
+                r.link = meeting(&r.place).map(str::to_string).or(r.link.take());
+            }
+            "DESCRIPTION" | "URL" | "X-GOOGLE-CONFERENCE" | "X-MICROSOFT-SKYPETEAMSMEETINGURL" => r.link = r.link.take().or_else(|| meeting(&unescape(val)).map(str::to_string)),
             "DTSTART" => r.start = read(params, val),
             "DTEND" => r.end = local(params, val),
             "DURATION" => r.length = length(val),
@@ -239,7 +271,7 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
         for s in starts {
             let gone = r.skip.contains(&s) || r.recurrence_id.is_none() && moved.iter().any(|m| m.0 == r.uid && m.1 == s);
             if !gone && s < hi && (s + len > lo || s >= lo) {
-                out.push(Event { title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day });
+                out.push(Event { title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day, link: r.link.clone() });
             }
         }
     }
@@ -362,6 +394,34 @@ mod tests {
     fn list(body: &str, from: Date, days: i64) -> Vec<(String, String)> {
         let t = format!("BEGIN:VCALENDAR\r\n{}\r\nEND:VCALENDAR", body.replace('\n', "\r\n"));
         events(&t, from, from.add(days), &|u| u + 3600).into_iter().map(|e| (e.title, format!("{} {}", Date::of(e.start).key(), crate::date::clock(crate::date::minutes(e.start), true)))).collect()
+    }
+    #[test]
+    fn utc_suffix_is_case_insensitive() {
+        let day = Date::new(2026, 12, 28);
+        let here = |utc| utc + 330 * 60;
+        for (suffix, minutes) in [("Z", 870), ("z", 870), ("", 540)] {
+            let start = format!("20261228T090000{suffix}");
+            let text = format!("BEGIN:VEVENT\nDTSTART:{start}\nDTEND:20261228T100000{suffix}\nEND:VEVENT");
+            let found = events(&text, day, day.add(1), &here);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].start, day.at(minutes), "{start}");
+            assert_eq!(found[0].end, day.at(minutes + 60), "{start}");
+            assert_eq!(stamp(&start, &here), Some((day.at(minutes), false)), "{start}");
+        }
+    }
+    #[test]
+    fn finds_the_address_of_a_video_call() {
+        assert_eq!(meeting("Join: https://us02web.zoom.us/j/123?pwd=a, or call"), Some("https://us02web.zoom.us/j/123?pwd=a"));
+        assert_eq!(meeting("https://example.com <https://meet.google.com/abc-defg-hij>"), Some("https://meet.google.com/abc-defg-hij"));
+        for no in ["https://example.com/zoom.us", "https://zoom.us.example.com/j/1", "https://notzoom.us/j/1", "https://a@zoom.us@example.com", "https://x@.zoom.us/", "http://zoom.us/j/1", "https://"]
+        {
+            assert_eq!(meeting(no), None, "{no}");
+        }
+        let day = Date::new(2026, 12, 24);
+        let of = |line: &str| events(&format!("BEGIN:VEVENT\nSUMMARY:x\nDTSTART:20261224T100000\n{line}\nEND:VEVENT"), day, day.add(1), &|u| u)[0].link.clone();
+        assert_eq!(of("DESCRIPTION:Hi\\n\\nhttps://teams.microsoft.com/l/1\\nBye").as_deref(), Some("https://teams.microsoft.com/l/1"));
+        assert_eq!(of("LOCATION:https://meet.jit.si/a").as_deref(), Some("https://meet.jit.si/a"));
+        assert_eq!(of("LOCATION:Room 2"), None);
     }
     #[test]
     fn signs_with_a_backslash() {

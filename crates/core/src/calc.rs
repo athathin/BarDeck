@@ -3,14 +3,16 @@
 /// `comma`: the user writes decimals with one, so `1,500` is one and a half. Everybody else means fifteen hundred.
 pub fn eval(src: &str, comma: bool) -> Option<f64> {
     let s = src.trim().trim_end_matches('=');
-    let s = if comma { s.to_string() } else { ungroup(s) };
+    // Names of functions and "of" mean the same with capitals.
+    let s = s.to_lowercase();
+    let s = if comma { s } else { ungroup(&s) };
     let s = s.replace(',', ".").replace('×', "*").replace('÷', "/").replace(" of ", "*").replace(" z ", "*");
-    if !s.chars().any(|c| c.is_ascii_digit()) && !s.contains("pi") {
+    if !s.chars().any(|c| c.is_ascii_digit() || c == 'e') && !s.contains("pi") {
         return None;
     }
     let whole: String = s.split_whitespace().collect();
     // A bare number is not a calculation.
-    if whole.parse::<f64>().is_ok() || !spaced(&s) {
+    if whole == "e" || whole.parse::<f64>().is_ok() || !spaced(&s) {
         return None;
     }
     let mut p = P { c: whole.chars().collect(), i: 0, depth: 0 };
@@ -87,7 +89,7 @@ impl P {
                 v -= self.product()?;
             } else {
                 self.depth -= 1;
-                return Some(v);
+                return v.is_finite().then_some(v);
             }
         }
     }
@@ -101,7 +103,7 @@ impl P {
             } else if self.peek() == Some('(') {
                 v *= self.unary()?;
             } else {
-                return Some(v);
+                return v.is_finite().then_some(v);
             }
         }
     }
@@ -115,7 +117,7 @@ impl P {
         Some(if neg { -v } else { v })
     }
     fn power(&mut self) -> Option<f64> {
-        let mut b = self.atom()?;
+        let mut b = self.atom().filter(|v| v.is_finite())?;
         while self.eat('%') {
             b /= 100.0;
         }
@@ -127,7 +129,7 @@ impl P {
             b = b.powf(self.unary()?);
             self.depth -= 1;
         }
-        Some(b)
+        b.is_finite().then_some(b)
     }
     fn atom(&mut self) -> Option<f64> {
         if self.eat('(') {
@@ -174,6 +176,16 @@ impl P {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn capitals_e_and_sums_without_an_answer() {
+        let of = |s: &str| eval(s, false).map(show);
+        for (s, v) in [("Sqrt(16)", "4"), ("PI-pi", "0"), ("15% OF 80", "12"), ("ln(e)", "1"), ("e*e", "7.3890560989"), ("1/(1/2)", "2")] {
+            assert_eq!(of(s).as_deref(), Some(v), "{s}");
+        }
+        for s in ["e", "hello", "1/(1/0)", "sqrt(-1)^0", "1/ln(0)", "1/(10^400)"] {
+            assert_eq!(of(s), None, "{s}");
+        }
+    }
     #[test]
     fn works() {
         let ok = |s: &str, v: &str| assert_eq!(eval(s, false).map(show).as_deref(), Some(v), "{s}");

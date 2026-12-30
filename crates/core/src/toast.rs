@@ -71,12 +71,42 @@ pub fn link(xml: &str) -> Option<String> {
     }
     attr(tag, "launch").filter(|l| is_link(l))
 }
-/// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path.
+/// What tells the program that sent a notification which one was clicked.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Tell {
+    /// The program gets these words back, and only that one knows what they mean.
+    Words(String),
+    /// It says nothing about clicks, but has this name. Programs made with Electron remember which one leads where.
+    Name(String),
+}
+pub fn tell(xml: &str, name: &str) -> Option<Tell> {
+    let rest = &xml[xml.find("<toast")? + 6..];
+    let tag = &rest[..end_of_tag(rest)?];
+    let kind = attr(tag, "activationType");
+    match attr(tag, "launch").filter(|w| !w.is_empty()) {
+        Some(w) if matches!(kind.as_deref().unwrap_or("").to_ascii_lowercase().as_str(), "" | "foreground" | "background") => Some(Tell::Words(w)),
+        None if kind.is_none() && tag_words(name).is_some() => Some(Tell::Name(name.into())),
+        _ => None,
+    }
+}
+/// How a program made with Electron is told that the notification of this name was clicked. It takes the words apart at
+/// these signs, so a name with one of them would not arrive whole.
+pub fn tag_words(tag: &str) -> Option<String> {
+    (!tag.is_empty() && !tag.contains(['&', '='])).then(|| format!("type=click&tag={tag}"))
+}
+/// The class that an app of a package names for such words, in the manifest of the package.
+pub fn listener(manifest: &str, app: &str) -> Option<String> {
+    let of = |s: &str, name| attr(&s[..end_of_tag(s)?], name);
+    let own = manifest.split("<Application").skip(1).find(|a| of(a, "Id").is_some_and(|id| id == app))?;
+    of(&own[own.find("ToastNotificationActivation")?..], "ToastActivatorCLSID")
+}
+/// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path. Nor has a notification a reason
+/// to look through folders of another computer, or to start a troubleshooter that runs what it is told.
 fn is_link(s: &str) -> bool {
     let Some((scheme, _)) = s.split_once(':') else { return false };
     // One letter is a drive.
     let named = scheme.len() > 1 && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
-    named && !["file", "shell"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
+    named && !["file", "shell", "search", "search-ms", "ms-msdt"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
 }
 
 /// What SyncDeck says about a notification of the phone, for whoever shows it instead of Windows.
@@ -201,6 +231,31 @@ fn decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn finds_who_hears_a_click() {
+        let m = r#"<Package><Applications><Application Id="Other" Executable="o.exe"><uap:VisualElements/></Application>
+            <Application Id="App" Executable="a.exe"><Extensions><desktop:Extension Category="windows.toastNotificationActivation">
+            <desktop:ToastNotificationActivation ToastActivatorCLSID="849d5497-0c74-4be8-a4e0-6f1b2a4f2c11"/></desktop:Extension></Extensions></Application></Applications></Package>"#;
+        assert_eq!(listener(m, "App").as_deref(), Some("849d5497-0c74-4be8-a4e0-6f1b2a4f2c11"));
+        assert_eq!(listener(m, "Third"), None);
+        assert_eq!(listener("<Application Id=\"App\"/>", "App"), None);
+        assert_eq!(listener("<Application Id=", "App"), None);
+    }
+    #[test]
+    fn who_is_told_of_a_click() {
+        let words = |s: &str| Some(Tell::Words(s.into()));
+        assert_eq!(tell(r#"<toast launch="ms-settings:printers"/>"#, "a"), words("ms-settings:printers"));
+        assert_eq!(tell(r#"<toast activationType="Foreground" launch="action=open&amp;chat=7"/>"#, ""), words("action=open&chat=7"));
+        assert_eq!(tell("<toast><visual/></toast>", "7c1e-4b"), Some(Tell::Name("7c1e-4b".into())));
+        for (xml, name) in
+            [("<toast/>", ""), ("<toast/>", "a&type=reply"), ("", "a"), (r#"<toast activationType="protocol" launch="calc.exe"/>"#, "a"), (r#"<toast activationType="system" launch="dismiss"/>"#, "a")]
+        {
+            assert_eq!(tell(xml, name), None, "{xml} {name}");
+        }
+        for to in ["search-ms:query=a&amp;crumb=location:\\\\server\\b", "Search:query=a", "ms-msdt:/id PCWDiagnostic"] {
+            assert_eq!(link(&format!(r#"<toast activationType="protocol" launch="{to}"/>"#)), None, "{to}");
+        }
+    }
     #[test]
     fn reads_the_words() {
         let xml = &r#"<toast launch="a>b"><visual><binding template="ToastGeneric"><text hint-maxLines="1"> Ola &amp; Jan </text><text/><text></text>

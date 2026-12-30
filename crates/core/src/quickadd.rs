@@ -219,11 +219,15 @@ fn drop_joiner(words: &mut Vec<&str>) {
     }
 }
 
-/// `25`, `10m`, `1h 30m`, `90s`, `1:30` → seconds.
+/// `25`, `10m`, `1h 30m`, `1h 30`, `90s`, `1:30`, `1:30:00` → seconds.
 pub fn duration(text: &str) -> Option<i64> {
     let t = text.trim().to_lowercase();
     if let Ok(m) = t.parse::<i64>() {
         return (1..=1440).contains(&m).then(|| m * 60);
+    }
+    if let [h, m, s] = t.split(':').map(|x| x.trim().parse::<i64>().ok()).collect::<Vec<_>>()[..] {
+        let v = h?.checked_mul(3600)?.checked_add(m.filter(|m| (0..60).contains(m))? * 60 + s.filter(|s| (0..60).contains(s))?)?;
+        return (v > 0 && v <= DAY_MAX).then_some(v);
     }
     if let Some((m, s)) = t.split_once(':') {
         let v = m.trim().parse::<i64>().ok()?.checked_mul(60)?.checked_add(s.trim().parse().ok()?)?;
@@ -231,16 +235,21 @@ pub fn duration(text: &str) -> Option<i64> {
     }
     let (mut total, mut num) = (0i64, String::new());
     let mut unit = String::new();
+    let mut before_it = 0;
     let mut flush = |num: &mut String, unit: &mut String| -> Option<()> {
         if num.is_empty() && unit.is_empty() {
             return Some(());
         }
         let k = match unit.as_str() {
+            // "1h 30": the unit after the last one goes without saying.
+            "" if before_it == 3600 => 60,
+            "" if before_it == 60 => 1,
             "h" | "hr" | "hour" | "hours" | "godz" | "g" => 3600,
             "m" | "min" | "mins" | "minutes" | "minut" => 60,
             "s" | "sec" | "secs" | "sek" => 1,
             _ => return None,
         };
+        before_it = k;
         let secs = (num.replace(',', ".").parse::<f64>().ok()? * k as f64).round();
         if !(0.0..=DAY_MAX as f64).contains(&secs) {
             return None;
@@ -386,7 +395,13 @@ mod tests {
             ("25", 1500),
             ("10m", 600),
             ("1h 30m", 5400),
-            ("1h30", 0),
+            ("1h30", 5400),
+            ("1h 30", 5400),
+            ("5m 30", 330),
+            ("30s 5", 0),
+            ("1:30:00", 5400),
+            ("0:05:30", 330),
+            ("1:75:00", 0),
             ("90s", 90),
             ("1:30", 90),
             ("5 min", 300),

@@ -14,6 +14,7 @@ pub mod clipboard;
 pub mod commands;
 pub mod deck;
 pub mod desktops;
+pub mod downloads;
 pub mod ease;
 pub mod files;
 pub mod gpu;
