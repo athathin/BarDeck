@@ -18,6 +18,7 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
+    (ctx.cut, ctx.plain) = (0.0, false);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::rest(st, sh, *ctx, *i) } }).collect();
     // The apps take what the others leave.
     let n = st.tasks.len();
@@ -36,6 +37,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
+    // With a panel in the bar there is no room for everybody anyway.
+    let speaks = st.phone() != OnPhone::Rest && grown.is_none() && share(st, sh, ctx, &mut items);
     // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
     let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
     let mut placed = row(&items, ctx.w, GAP);
@@ -59,9 +62,22 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     if st.phone() != OnPhone::Rest {
         // The phone has something to say. That has to be seen, whatever else is open or how full the bar is.
         let (i, w) = (Island::Phone, bar::size(st, sh, *ctx, Island::Phone).0);
-        let fixed = |v: &[Placed<Island>]| v.iter().filter(|p| p.kind.fixed()).count();
-        let pushed = Some(grow(&placed, i, w, hold(i), ctx.w, GAP, MARGIN)).filter(|v| grown.is_none() && v.iter().any(|p| p.kind == i) && fixed(v) == fixed(&placed));
-        placed = pushed.unwrap_or_else(|| squeeze(&placed, i, w, hold(i) == 0.0, grown.map(|g| g.0), ctx.w, GAP, MARGIN));
+        placed = if speaks {
+            let end = corner.map_or(ctx.w - MARGIN, |c| c.x - GAP);
+            let pushed = grow(&placed, i, w, hold(i), ctx.w, GAP, MARGIN);
+            if pushed.len() == placed.len() && pushed.last().is_none_or(|p| p.x + p.w <= end) {
+                pushed
+            } else {
+                // Everybody fits, but not around the place it has: the row is laid out anew.
+                items.iter_mut().filter(|x| x.kind == i).for_each(|x| x.w = w);
+                let mut all = row(&items, ctx.w, GAP);
+                let over = all.last().map_or(0.0, |p| p.x + p.w - end).max(0.0);
+                all.iter_mut().for_each(|p| p.x -= over);
+                all
+            }
+        } else {
+            squeeze(&placed, i, w, hold(i) == 0.0, grown.map(|g| g.0), ctx.w, GAP, MARGIN)
+        };
     }
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
@@ -78,6 +94,54 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
     placed.into_iter().map(place).collect()
+}
+
+/// The phone speaks, and perhaps the pill does too: together they may want more than the bar has. First their words get
+/// shorter, then they do without the buttons of the apps, and only then do widgets leave. False if even that is not enough.
+fn share(st: &State, sh: &Shared, ctx: &mut Ctx, items: &mut Vec<Item<Island>>) -> bool {
+    let order = &st.cfg.bar.order;
+    let place = |i: Island| order.iter().position(|o| *o == i).unwrap_or(0);
+    if !items.iter().any(|i| i.kind == Island::Phone) {
+        // A full bar had no room for its battery.
+        let at = items.iter().position(|i| place(i.kind) > place(Island::Phone)).unwrap_or(items.len());
+        items.insert(at, Item { kind: Island::Phone, w: bar::rest(st, sh, *ctx, Island::Phone) });
+    }
+    let speaks = |i: Island| matches!(i, Island::Pill | Island::Phone);
+    let room = ctx.w - MARGIN * 2.0;
+    let fits = loop {
+        let others = items.iter().filter(|i| !speaks(i.kind)).map(|i| i.w + GAP).sum::<f32>() + GAP;
+        let wants = |ctx: Ctx| others + bar::size(st, sh, ctx, Island::Pill).0 + bar::size(st, sh, ctx, Island::Phone).0;
+        let fits = [false, true].into_iter().any(|plain| {
+            (ctx.cut, ctx.plain) = (0.0, plain);
+            let most = wants(*ctx);
+            if most <= room {
+                return true;
+            }
+            ctx.cut = 1.0;
+            let least = wants(*ctx);
+            if least <= room {
+                // Widths are whole numbers: a few of them are lost to rounding.
+                ctx.cut = ((most - room + 4.0) / (most - least)).min(1.0);
+            }
+            least <= room
+        });
+        if fits {
+            break true;
+        }
+        let far = |i: &Item<Island>| place(i.kind).abs_diff(place(Island::Pill));
+        if let Some(out) = items.iter().filter(|i| !i.kind.fixed() && i.kind != Island::Phone).max_by_key(|i| far(i)).map(|i| i.kind) {
+            items.retain(|i| i.kind != out);
+            continue;
+        }
+        // Nothing but the bar itself is left: the apps that do not fit go behind their "more" button.
+        let Some(apps) = items.iter_mut().find(|i| i.kind == Island::Apps) else { break false };
+        ctx.apps = fit_apps(st.tasks.len(), bar::SLOT, 10.0 + bar::SLOT, room - (wants(*ctx) - apps.w));
+        apps.w = bar::size(st, sh, *ctx, Island::Apps).0;
+        let all = items.iter().map(|i| if speaks(i.kind) { bar::size(st, sh, *ctx, i.kind).0 } else { i.w } + GAP).sum::<f32>() - GAP;
+        break all <= room;
+    };
+    items.iter_mut().filter(|i| i.kind == Island::Pill).for_each(|i| i.w = bar::size(st, sh, *ctx, Island::Pill).0);
+    fits
 }
 
 /// The most height a panel may take: what floats leaves the bar free.
@@ -137,7 +201,7 @@ mod tests {
     use bardeck_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = bardeck_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true };
-        (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, monitor: 0, w, h, ..Default::default() }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
@@ -212,6 +276,70 @@ mod tests {
                         assert!(p[0].1.right() < p[1].1.x, "{p:?} on {w}");
                     }
                     assert!(v[0].1.x >= 0.0 && v[v.len() - 1].1.right() <= w, "{v:?} on {w}");
+                }
+            }
+        }
+    }
+    #[test]
+    fn the_pill_and_the_phone_speak_at_once_and_nobody_leaves() {
+        use crate::state::{To, Toast};
+        use bardeck_core::deck::{Phone, Phones};
+        use bardeck_platform::{deck::Found, notify::Note};
+        use std::time::{Duration, Instant};
+        let sh = shared();
+        let user = vec![Island::Memory, Island::Cpu, Island::Pill, Island::Ai, Island::Apps, Island::Status, Island::Network, Island::Phone];
+        let mut first = user.clone();
+        first.rotate_right(1);
+        let corner = [&user[..], &[Island::ShowDesktop]].concat();
+        for (w, all) in [(2182.0, true), (1920.0, false), (1366.0, false), (1080.0, false)] {
+            for order in [&user, &first, &corner] {
+                for app in [Some("Athathin.SyncDeck"), None] {
+                    let (mut ctx, mut st) = screen(w, 1000.0);
+                    st.cfg.bar.order = order.clone();
+                    st.tasks = (0..12).map(|i| bardeck_core::tasks::Task { id: i.to_string(), ..Default::default() }).collect();
+                    st.deck.apps = vec![Found { app: bardeck_core::config::DeckApp::Sync, exe: "a.exe".into(), version: [9, 0, 0] }];
+                    st.deck.phones = Phones { phones: vec![Phone { id: "a".into(), connected: true, battery: Some(54), ..Default::default() }], ..Default::default() };
+                    let note = |aumid: &str| Note {
+                        aumid: aumid.into(),
+                        title: "Somebody".into(),
+                        body: "A message that is a good deal longer than what the bar has room for at once".into(),
+                        ..Default::default()
+                    };
+                    let toast = |n| Some(Toast { note: n, until: Instant::now() + Duration::from_secs(60), to: To::Sender });
+                    st.toast = toast(note("Chat"));
+                    // The other one is a message on the phone, or somebody calling.
+                    if let Some(a) = app {
+                        let mut n = note(a);
+                        n.phone = Some(bardeck_core::toast::Phone {
+                            tag: "a".into(),
+                            app: "Chat".into(),
+                            reply: true,
+                            buttons: vec![(1, "Mark as read".into()), (2, "Mute 1h".into())],
+                            ..Default::default()
+                        });
+                        st.phone_toast = toast(n);
+                    } else {
+                        st.deck.phones.call = Some(bardeck_core::deck::Call { name: "Somebody with a rather long name".into(), can_answer: true, ..Default::default() });
+                    }
+                    let v = islands(&st, &sh, &mut ctx, None);
+                    let must = [Island::Pill, Island::Apps, Island::Status, Island::Phone];
+                    for i in order.iter().filter(|i| all || must.contains(i)) {
+                        assert!(v.iter().any(|p| p.0 == *i), "{i:?} left on {w}: {v:?}");
+                    }
+                    for i in [Island::Pill, Island::Phone] {
+                        let r = v.iter().find(|p| p.0 == i).unwrap().1;
+                        assert_eq!((r.w, r.h), bar::size(&st, &sh, ctx, i), "what is drawn fits its place");
+                    }
+                    for p in v.windows(2) {
+                        assert!(p[0].1.right() + GAP <= p[1].1.x + 0.5, "{p:?} on {w}");
+                    }
+                    assert!(v[0].1.x >= MARGIN && v[v.len() - 1].1.right() <= w - MARGIN, "{v:?} on {w}");
+                    // Alone, each has all its room again.
+                    (st.toast, st.phone_toast, st.deck.phones.call) = (None, None, None);
+                    islands(&st, &sh, &mut ctx, None);
+                    st.toast = toast(note("Chat"));
+                    islands(&st, &sh, &mut ctx, None);
+                    assert_eq!(bar::size(&st, &sh, ctx, Island::Pill), bar::size(&st, &sh, screen(w, 1000.0).0, Island::Pill));
                 }
             }
         }

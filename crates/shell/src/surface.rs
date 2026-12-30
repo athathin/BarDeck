@@ -961,7 +961,7 @@ mod tests {
         };
         let gfx = Gfx::new().unwrap();
         let lens = Lens::new(&gfx).unwrap();
-        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, ..Default::default() };
         let cx = Cx { gfx: &gfx, st: &st, motion: Motion::default(), ctx, scale: 1.0, lens: &lens };
         f(&cx, &GlassStyle::new(&gfx, bardeck_compose::Backdrop::Solid, 1.0, 0.3).unwrap());
     }

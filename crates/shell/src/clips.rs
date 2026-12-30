@@ -521,7 +521,7 @@ impl App {
                     p.stroke(a, 12.0, 1.0, st.pal.line);
                 }
                 None => {
-                    let mut ui = Ui::new(p, st, crate::ui::Ctx { apps: 0, monitor, w, h });
+                    let mut ui = Ui::new(p, st, crate::ui::Ctx { apps: 0, monitor, w, h, ..Default::default() });
                     let c = ui.c;
                     ui.p.fill(a, 13.0, if c.dark { bardeck_core::color::rgb(0x26262b) } else { bardeck_core::color::rgb(0xf6f6f8) });
                     let mut r = a.inset(7.0, 7.0);

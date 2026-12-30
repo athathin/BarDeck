@@ -321,9 +321,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        Island::Pill => return pill(f, st),
+        Island::Pill => return pill(f, st, ctx),
         Island::Apps => return apps(f, st, ctx),
-        Island::Phone => return phone(f, st),
+        Island::Phone => return phone(f, st, ctx),
         Island::Desktops => {
             let all = &st.desktops.all;
             f.gap(16.0);
@@ -695,13 +695,13 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 }
 
 /// The phone, and what it has to say.
-fn phone(f: &mut Flow, st: &State) {
+fn phone(f: &mut Flow, st: &State, ctx: Ctx) {
     match st.phone() {
-        OnPhone::Call => ringing(f, st),
+        OnPhone::Call => ringing(f, st, ctx),
         OnPhone::Talk => talking(f, st),
         OnPhone::Note => {
             if let Some(t) = &st.phone_toast {
-                note(f, st, &t.note, &t.to, 230.0);
+                note(f, st, ctx, &t.note, &t.to, 230.0);
             }
         }
         OnPhone::Rest => battery(f, st),
@@ -747,8 +747,13 @@ pub fn caller(st: &State) -> String {
 fn lines(r: Rect) -> (Rect, Rect) {
     (rect(r.x, r.cy() - 17.0, r.w, 18.0), rect(r.x, r.cy(), r.w, 16.0))
 }
+/// The room for words that are `w` wide. Where the bar is full they give up some of it, but never go below `least`.
+fn words(ctx: Ctx, w: f32, least: f32, most: f32) -> f32 {
+    let w = w.clamp(least, most);
+    (w - (w - least) * ctx.cut).ceil() + 2.0
+}
 /// A notification that has just come, with at most that much text.
-fn note(f: &mut Flow, st: &State, n: &bardeck_platform::notify::Note, to: &To, most: f32) {
+fn note(f: &mut Flow, st: &State, ctx: Ctx, n: &bardeck_platform::notify::Note, to: &To, most: f32) {
     let c = f.c;
     f.gap(16.0);
     f.add(32.0, |ui, r| match bardeck_core::color::Color::parse(&n.body) {
@@ -765,7 +770,7 @@ fn note(f: &mut Flow, st: &State, n: &bardeck_platform::notify::Note, to: &To, m
     });
     f.gap(13.0);
     let body = n.body.replace('\n', " · ");
-    let w = f.sh.measure(&n.title, 13.5, 600, None).0.max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, most).ceil() + 2.0;
+    let w = words(ctx, f.sh.measure(&n.title, 13.5, 600, None).0.max(f.sh.measure(&body, 12.5, 400, None).0), 150.0, most);
     f.add(w, |ui, r| {
         ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
         ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
@@ -788,7 +793,7 @@ fn note(f: &mut Flow, st: &State, n: &bardeck_platform::notify::Note, to: &To, m
         });
     }
     // All of them are in the list and in the menu.
-    for (i, name) in st.buttons(n).iter().take(2) {
+    for (i, name) in st.buttons(n).iter().take(if ctx.plain { 0 } else { 2 }) {
         let w = f.sh.measure(name, 13.0, 600, None).0.min(120.0).ceil() + 20.0;
         f.add(w, |ui, r| {
             ui.button(r.center(w, 30.0), None, name, Kind::Normal, Act::Press(n.id, *i));
@@ -801,7 +806,7 @@ fn note(f: &mut Flow, st: &State, n: &bardeck_platform::notify::Note, to: &To, m
     f.gap(12.0);
 }
 /// It is time for something, and it stays until that is answered.
-fn reminder(f: &mut Flow, st: &State, i: usize) {
+fn reminder(f: &mut Flow, st: &State, ctx: Ctx, i: usize) {
     let c = f.c;
     let Some(e) = st.own.get(i) else { return };
     f.gap(18.0);
@@ -811,7 +816,7 @@ fn reminder(f: &mut Flow, st: &State, i: usize) {
     }
     f.gap(13.0);
     let when = st.clock(minutes(e.start));
-    let w = f.sh.measure(&e.title, 13.5, 600, None).0.clamp(90.0, 260.0).ceil() + 2.0;
+    let w = words(ctx, f.sh.measure(&e.title, 13.5, 600, None).0, 90.0, 260.0);
     f.add(w, |ui, r| {
         ui.text(&e.title, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
         ui.text(&when, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
@@ -827,13 +832,13 @@ fn reminder(f: &mut Flow, st: &State, i: usize) {
     f.gap(10.0);
 }
 /// Somebody calls.
-fn ringing(f: &mut Flow, st: &State) {
+fn ringing(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let who = caller(st);
     f.gap(18.0);
     f.add(34.0, |ui, r| crate::ui::letter(ui.p, &c, &who, r.center(34.0, 34.0)));
     f.gap(13.0);
-    let w = f.sh.measure(&who, 13.5, 600, None).0.clamp(110.0, 250.0).ceil() + 2.0;
+    let w = words(ctx, f.sh.measure(&who, 13.5, 600, None).0, 110.0, 250.0);
     f.add(w, |ui, r| {
         ui.text(&who, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
         ui.text("is calling", rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
@@ -881,17 +886,17 @@ fn talking(f: &mut Flow, st: &State) {
     });
     f.gap(8.0);
 }
-fn pill(f: &mut Flow, st: &State) {
+fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let mut alone = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h };
-    said(&mut alone, st);
+    said(&mut alone, st, ctx);
     let (from, spare) = (f.x, (PILL_W - alone.x).max(0.0));
     // A screenshot flies to its place on the left.
     f.gap(if st.pill() == Pill::Shot { 0.0 } else { spare / 2.0 });
-    said(f, st);
+    said(f, st, ctx);
     f.x = from + alone.x + spare;
 }
 /// What the pill has to say.
-fn said(f: &mut Flow, st: &State) {
+fn said(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     match st.pill() {
         Pill::Idle => {
@@ -994,11 +999,11 @@ fn said(f: &mut Flow, st: &State) {
         }
         Pill::Toast => {
             if let Some(t) = &st.toast {
-                note(f, st, &t.note, &t.to, 330.0);
+                note(f, st, ctx, &t.note, &t.to, 330.0);
             }
         }
-        Pill::Reminder(i) => reminder(f, st, i),
-        Pill::Call => ringing(f, st),
+        Pill::Reminder(i) => reminder(f, st, ctx, i),
+        Pill::Call => ringing(f, st, ctx),
         Pill::OnCall => talking(f, st),
         Pill::Shot => {
             let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };
@@ -1156,7 +1161,7 @@ mod tests {
         let look = bardeck_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true };
         let sh = bardeck_compose::Gfx::fonts().unwrap();
         let (at, soon) = (Instant::now(), Instant::now() + Duration::from_secs(60));
-        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0, ..Default::default() };
         let wide = |st: &State| size(st, &sh, ctx, Island::Pill).0;
         let new = || State::new(Default::default(), look);
         let mut all = vec![new()];

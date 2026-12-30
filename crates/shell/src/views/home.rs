@@ -398,7 +398,7 @@ mod tests {
 
     fn screen() -> (State, Ctx) {
         let look = bardeck_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true };
-        (State::new(Default::default(), look), Ctx { apps: 0, monitor: 0, w: 2182.0, h: 1227.0 })
+        (State::new(Default::default(), look), Ctx { apps: 0, monitor: 0, w: 2182.0, h: 1227.0, ..Default::default() })
     }
     fn song() -> Option<bardeck_platform::media::Track> {
         let at = std::time::Instant::now();

@@ -81,6 +81,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        // A message on the computer and one on the phone at the same time.
+        "bar-both" => {
+            pick(st, "phone-note")?;
+            st.cfg.bar.order = vec![Island::Memory, Island::Cpu, Island::Pill, Island::Ai, Island::Apps, Island::Status, Island::Network, Island::Phone];
+            (st.code, st.shot) = (None, None);
+            // As many apps as a well-used bar has.
+            let more: Vec<_> = st.tasks.iter().cycle().take(14 - st.tasks.len().min(14)).cloned().collect();
+            st.tasks.extend(more);
+            let mut n = st.notes[0].clone();
+            n.body = "Shall we go to the harbour first and get the prints on the way back?".into();
+            st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(60), to: To::Sender });
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "home-quiet" => {
             st.track = None;
@@ -666,9 +679,10 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    // The bar is drawn as wide as a screen of 1920 pixels is at this size.
+    let mut ctx = Ctx { apps: 10, monitor: 1, w: if list.is_empty() && scale < 1.0 { 1920.0 / scale } else { 1920.0 }, h: 1080.0, ..Default::default() };
     let (w, h) = match list.first() {
-        None => (1920.0, 130.0),
+        None => (ctx.w, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
             (s.0 + 80.0, s.1 + 80.0)

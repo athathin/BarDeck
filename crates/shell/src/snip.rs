@@ -69,7 +69,7 @@ pub fn faces(gfx: &Gfx, st: &State, scale: f32) -> windows::core::Result<(Pixels
     let (pw, ph) = ((w * scale).ceil() as u32, (H * scale).ceil() as u32);
     let row = ph as f32 / scale;
     let bgra = gfx.offscreen(pw, ph * 3, scale, |p| {
-        let mut ui = Ui::new(p, st, Ctx { apps: 0, monitor: st.monitor, w, h: H });
+        let mut ui = Ui::new(p, st, Ctx { apps: 0, monitor: st.monitor, w, h: H, ..Default::default() });
         for (n, y) in [0.0, row, row * 2.0].into_iter().enumerate() {
             let back = rect(0.0, y, w, H);
             ui.p.fill(back, 20.0, if c.dark { rgb(0x1f1f24) } else { rgb(0xf7f7fa) });

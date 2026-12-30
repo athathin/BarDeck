@@ -289,7 +289,7 @@ mod tests {
     fn the_panel_keeps_its_size() {
         let look = bardeck_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true };
         let mut st = State::new(Default::default(), look);
-        let ctx = Ctx { apps: 0, monitor: 0, w: 2182.0, h: 1227.0 };
+        let ctx = Ctx { apps: 0, monitor: 0, w: 2182.0, h: 1227.0, ..Default::default() };
         let usual = size(&st, ctx);
         st.todos = (0..30).map(|i| Todo { text: format!("{i}"), done: false, day: st.day, picture: None }).collect();
         st.own = (0..30).map(|i| OwnEvent { title: format!("{i}"), start: st.day.at(600 + i), remind: None, picture: None }).collect();

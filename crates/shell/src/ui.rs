@@ -218,13 +218,17 @@ pub struct Ui<'a, 'p> {
 }
 
 /// What depends on the screen the view is on.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ctx {
     /// How many app buttons fit in the bar.
     pub apps: usize,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,
+    /// How much of the room they could do without the messages on the bar give up, from 0 to 1.
+    pub cut: f32,
+    /// Messages leave out the buttons of their app.
+    pub plain: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]

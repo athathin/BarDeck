@@ -131,7 +131,7 @@ impl App {
         GlassStyle::new(&self.gfx, if live { Backdrop::Live } else { Backdrop::Solid }, scale, 0.0)
     }
     fn desk_cx(&self, monitor: isize, scale: f32) -> Option<Cx<'_>> {
-        let ctx = Ctx { apps: 0, monitor, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 0, monitor, w: 1920.0, h: 1080.0, ..Default::default() };
         Some(Cx { gfx: &self.gfx, st: &self.st, motion: self.motion, ctx, scale, lens: self.desk.lens.as_ref()? })
     }
     /// Do something with one of them.

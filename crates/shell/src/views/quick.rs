@@ -44,7 +44,7 @@ fn brightness(st: &State, ctx: Ctx) -> Option<&bardeck_platform::power::Screen> 
 fn brightness_never_controls_a_different_screen() {
     let look = bardeck_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true };
     let mut st = State::new(Default::default(), look);
-    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, ..Default::default() };
     st.screens.push(bardeck_platform::power::Screen { monitor: 2, level: 0.5 });
     assert!(brightness(&st, ctx).is_none());
     st.screens.push(bardeck_platform::power::Screen { monitor: 1, level: 0.3 });
