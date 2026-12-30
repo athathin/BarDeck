@@ -87,6 +87,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "calendar" => What::Clock,
+        "calendar-picture" => {
+            let p = Some(r"C:\Windows\Web\Wallpaper\Windows\img0.jpg".to_string());
+            (st.own[0].picture, st.todos[0].picture, st.pasted) = (p.clone(), p.clone(), p);
+            What::Clock
+        }
         "calendar-call" => {
             st.events[0].link = Some("https://meet.jit.si/a".into());
             What::Clock
@@ -102,7 +107,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "calendar-reminder" | "pill-reminder" => {
             let start = st.now - 60;
-            st.own[0] = OwnEvent { title: "Call mum".into(), start, remind: Some(start) };
+            st.own[0] = OwnEvent { title: "Call mum".into(), start, remind: Some(start), picture: None };
             (st.track, st.code) = (None, None);
             if name.starts_with("pill") {
                 What::Island(Island::Pill)
@@ -901,10 +906,10 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         st.stash.push(k, utc - t, None);
     }
     st.stash.items[1].pinned = true;
-    st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
+    st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day, picture: None }).collect();
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false, link: None };
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
-    st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30), remind: Some(day.at(17 * 60 + 30)) }];
+    st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30), remind: Some(day.at(17 * 60 + 30)), picture: None }];
     st.weather = Some(Weather {
         temp: 17.0,
         feels: 15.4,

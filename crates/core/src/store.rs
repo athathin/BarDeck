@@ -108,6 +108,9 @@ pub struct Todo {
     #[serde(default)]
     pub done: bool,
     pub day: Date,
+    /// The file of a picture that belongs to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -117,6 +120,9 @@ pub struct OwnEvent {
     /// When to say so, in local seconds. It stays until that is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remind: Option<i64>,
+    /// The file of a picture that belongs to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -171,7 +177,7 @@ mod tests {
         std::fs::write(&p, "{oops").unwrap();
         let v: Vec<Todo> = load(&p);
         assert!(v.is_empty() && p.with_extension("bad").exists());
-        save(&p, &vec![Todo { text: "x".into(), done: true, day: Date::new(2026, 1, 2) }]).unwrap();
+        save(&p, &vec![Todo { text: "x".into(), done: true, day: Date::new(2026, 1, 2), picture: None }]).unwrap();
         assert_eq!(load::<Vec<Todo>>(&p).len(), 1);
         let _ = std::fs::remove_file(&p);
         let _ = std::fs::remove_file(p.with_extension("bad"));

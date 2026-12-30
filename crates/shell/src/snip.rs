@@ -1,5 +1,5 @@
 //! Win+Shift+S: the buttons over the frozen screen, and what becomes of the picture.
-use crate::app::App;
+use crate::app::{App, Tick};
 use crate::jobs::{self, Copied, Msg};
 use crate::state::State;
 use crate::ui::{g, Ctx, Ui};
@@ -8,7 +8,7 @@ use bardeck_core::color::{rgb, Color};
 use bardeck_core::{rect, Rect};
 use bardeck_platform::grab::{self, Buttons, Mode, Places, Snip};
 use bardeck_platform::image::{save_png, Pixels};
-use bardeck_platform::{clipboard, notify::Note, util};
+use bardeck_platform::{clipboard, notify::Note, util, wins};
 use std::time::Duration;
 use windows::Win32::Foundation::{POINT, RECT};
 
@@ -92,13 +92,15 @@ pub fn faces(gfx: &Gfx, st: &State, scale: f32) -> windows::core::Result<(Pixels
 }
 
 impl App {
-    pub fn snip(&mut self) {
+    /// By the keys: what is open stays, it may be what the picture is for. From a panel (`leave`) that panel goes first.
+    pub fn snip(&mut self, leave: bool) {
         if self.run.hands_off {
             return;
         }
-        // Our own panel should not be in the picture.
-        let wait = if self.shown.panel.is_some() || self.shown.menu.is_some() { 350 } else { 0 };
-        self.close(false);
+        let wait = if leave && (self.shown.panel.is_some() || self.shown.menu.is_some()) { 350 } else { 0 };
+        if leave {
+            self.close(false);
+        }
         let here = self.here();
         let Some((x, y, scale)) = self.screen(here).map(|s| (s.m.x + s.m.w / 2, s.m.y, s.scale)) else { return };
         let (faces, places) = match faces(&self.gfx, &self.st, scale) {
@@ -108,14 +110,37 @@ impl App {
         let [r, g, b] = [self.st.pal.accent.r, self.st.pal.accent.g, self.st.pal.accent.b].map(|v| (v.clamp(0.0, 1.0) * 255.0) as u32);
         let look = Buttons { faces, places, at: POINT { x, y: y + (18.0 * scale) as i32 }, accent: r << 16 | g << 8 | b };
         let (link, list) = (self.link.clone(), self.st.cfg.feeds.clipboard);
-        grab::snip(Duration::from_millis(wait), look, move |s| {
+        self.snipping |= grab::snip(Duration::from_millis(wait), look, move |s| {
+            link.send(Msg::SnipOver);
             link.send(match s {
+                Snip::Nothing => return,
                 Snip::Picture(p) => Msg::Shot(keep(p, list)),
                 Snip::Text(t) => Msg::Read(t.map_err(|e| e.message())),
                 Snip::Record => Msg::FilmScreen,
                 Snip::Failed(e) => Msg::Shot(Err(e.message())),
             })
         });
+    }
+    /// The screen is bright again: the panel that is still open gets the keyboard back.
+    pub fn snip_over(&mut self) {
+        self.snipping = false;
+        if let Some(h) = self.shown.panel.as_ref().filter(|_| !self.soft).and_then(|p| self.screen(p.monitor)).map(|s| s.input) {
+            crate::win::focus(h);
+        }
+    }
+    /// Is somebody taking a picture of the screen, with our tool or that of Windows?
+    pub fn pictured(&self) -> bool {
+        self.snipping || wins::snipping(wins::foreground()) || bardeck_platform::keys::since_snip().is_some_and(|s| s < 2)
+    }
+    /// After the tool of Windows: a panel that did not get the keyboard back closes, as it would have before.
+    pub fn after_picture(&mut self) {
+        if self.active || self.shown.panel.is_none() {
+            return;
+        }
+        if self.pictured() {
+            return self.later(Tick::Pictured, 300);
+        }
+        self.close(false);
     }
     pub fn snipped(&mut self, s: Result<Shot, String>) {
         let s = match s {

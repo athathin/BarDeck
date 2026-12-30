@@ -805,7 +805,10 @@ fn reminder(f: &mut Flow, st: &State, i: usize) {
     let c = f.c;
     let Some(e) = st.own.get(i) else { return };
     f.gap(18.0);
-    f.add(30.0, |ui, r| ui.p.icon(g::BELL, r, 20.0, c.accent));
+    match &e.picture {
+        Some(p) => f.add(56.0, |ui, r| super::clock::thumb(ui, p, r.center(56.0, 38.0), 6.0, Act::Url(p.clone()))),
+        None => f.add(30.0, |ui, r| ui.p.icon(g::BELL, r, 20.0, c.accent)),
+    }
     f.gap(13.0);
     let when = st.clock(minutes(e.start));
     let w = f.sh.measure(&e.title, 13.5, 600, None).0.clamp(90.0, 260.0).ceil() + 2.0;

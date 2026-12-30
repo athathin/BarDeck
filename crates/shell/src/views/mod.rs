@@ -135,7 +135,7 @@ pub fn topics(w: &What) -> u32 {
         What::Quick(Quick::Power) => POWER | STATS | ICONS | DECK | VIEW,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | SOUND | TIMER | NOTES | ICONS | CLOCK | LISTS | EDIT | VIEW,
-        What::Clock => SECOND | CLOCK | AGENDA | LISTS | DECK | EDIT | VIEW,
+        What::Clock => SECOND | CLOCK | AGENDA | LISTS | DECK | EDIT | VIEW | ICONS,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,

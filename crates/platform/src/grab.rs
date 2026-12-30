@@ -40,6 +40,8 @@ pub enum Snip {
     Picture(Pixels),
     Text(Result<String>),
     Record,
+    /// They thought better of it.
+    Nothing,
     Failed(Error),
 }
 
@@ -457,10 +459,10 @@ pub fn open() -> bool {
     OPEN.load(SeqCst)
 }
 
-/// Lets the user take a picture of a part of the screen. Hears nothing back when they think better of it.
-pub fn snip(wait: std::time::Duration, buttons: Buttons, post: impl FnOnce(Snip) + Send + 'static) {
+/// Lets the user take a picture of a part of the screen. `false` if somebody is choosing one already.
+pub fn snip(wait: std::time::Duration, buttons: Buttons, post: impl FnOnce(Snip) + Send + 'static) -> bool {
     if !begin() {
-        return;
+        return false;
     }
     thread("snip", move || {
         std::thread::sleep(wait);
@@ -470,10 +472,11 @@ pub fn snip(wait: std::time::Duration, buttons: Buttons, post: impl FnOnce(Snip)
             Ok(Some((Mode::Text, _, p))) => post(Snip::Text(crate::ocr::read(&p))),
             Ok(Some((Mode::Record, ..))) => post(Snip::Record),
             Ok(Some((_, _, p))) => post(Snip::Picture(p)),
-            Ok(None) => {}
+            Ok(None) => post(Snip::Nothing),
             Err(e) => post(Snip::Failed(e)),
         }
     });
+    true
 }
 
 /// Lets the user draw a box and reads what is in it. Hears nothing back when they think better of it.

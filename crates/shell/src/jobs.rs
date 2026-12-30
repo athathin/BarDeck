@@ -25,6 +25,10 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    /// The screenshot is taken, or not.
+    SnipOver,
+    /// The picture for a to-do is saved.
+    Pasted(Option<String>),
     /// The program of a notification was told of the click on it, by the app and whether it listened.
     Told(String, bool),
     Downloaded(os::downloads::Download),
@@ -200,6 +204,34 @@ pub fn clips(link: &Link) -> Sender<()> {
 }
 /// The longer side of a picture that is looked at closely.
 pub const BIG: u32 = 720;
+/// A file that can be pasted as a picture.
+pub fn is_picture(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, e)| ["png", "jpg", "jpeg", "gif", "bmp", "webp"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+/// Where the pictures of to-dos and reminders are. They stay as long as what they belong to.
+pub fn note_pictures() -> PathBuf {
+    data_dir().join("notes")
+}
+/// Save a picture for a to-do.
+pub fn keep_note_picture(c: os::clipboard::Clip) -> Option<String> {
+    use os::clipboard::Clip;
+    let dir = note_pictures();
+    std::fs::create_dir_all(&dir).ok()?;
+    let end = match &c {
+        Clip::Files(f) => f.first()?.rsplit_once('.')?.1.to_ascii_lowercase(),
+        _ => "png".into(),
+    };
+    let stamp = date::stamp(os::util::local_now());
+    let path = (1..100).map(|n| dir.join(if n == 1 { format!("Picture {stamp}.{end}") } else { format!("Picture {stamp} ({n}).{end}") })).find(|p| !p.exists())?;
+    match c {
+        Clip::Image(p) => os::image::save_png(&path, &p).ok()?,
+        Clip::Png(b) => bardeck_core::store::write_atomic(&path, &b).ok()?,
+        Clip::Files(f) => std::fs::copy(f.first()?, &path).ok().map(drop)?,
+        Clip::Text(_) => return None,
+    }
+    Some(path.to_string_lossy().into_owned())
+}
+
 /// Save a picture that was copied. It gets a name that says something wherever it is dragged to, in a
 /// folder of its own.
 pub fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {

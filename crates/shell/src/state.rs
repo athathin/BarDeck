@@ -217,6 +217,7 @@ pub struct Planned {
     pub place: String,
     /// The address, if it is a video call.
     pub link: Option<String>,
+    pub picture: Option<String>,
     pub from: Origin,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,10 +229,10 @@ pub enum Origin {
 }
 impl Planned {
     fn own(i: usize, e: &OwnEvent) -> Planned {
-        Planned { start: e.start, end: e.start, title: e.title.clone(), place: String::new(), link: None, from: Origin::Own(i) }
+        Planned { start: e.start, end: e.start, title: e.title.clone(), place: String::new(), link: None, picture: e.picture.clone(), from: Origin::Own(i) }
     }
     fn todo(i: usize, t: &Todo) -> Planned {
-        Planned { start: t.day.at(0), end: t.day.add(1).at(0), title: t.text.clone(), place: String::new(), link: None, from: Origin::Todo(i) }
+        Planned { start: t.day.at(0), end: t.day.add(1).at(0), title: t.text.clone(), place: String::new(), link: None, picture: t.picture.clone(), from: Origin::Todo(i) }
     }
     pub fn all_day(&self) -> bool {
         self.end - self.start >= 86400 || minutes(self.start) == 0 && (self.from != Origin::Calendar || self.end > self.start && minutes(self.end) == 0)
@@ -357,6 +358,8 @@ pub enum Act {
     /// Show a thread of T3 Code.
     Agent(String),
     NoteDismiss(u32),
+    /// Take the pasted picture away again.
+    Unpaste,
     /// Those of the phone, or all the others.
     NotesClear(bool),
     CopyCode,
@@ -840,6 +843,8 @@ pub struct State {
     /// Picked before, the newest first.
     pub colours: Vec<String>,
     pub own: Vec<OwnEvent>,
+    /// A picture for what is being written in the panel of the clock; empty while it is saved.
+    pub pasted: Option<String>,
     /// Others see the screen, as of the last minute.
     pub shared: bool,
     pub todos: Vec<Todo>,
@@ -967,6 +972,7 @@ impl State {
             colour_copied: String::new(),
             colours: vec![],
             own: vec![],
+            pasted: None,
             shared: false,
             todos: vec![],
             stash: Default::default(),
@@ -1244,6 +1250,7 @@ impl State {
                 title: e.title.clone(),
                 place: e.place.clone(),
                 link: e.link.clone(),
+                picture: None,
                 from: Origin::Calendar,
             })
             .collect();
@@ -1255,7 +1262,7 @@ impl State {
     /// The first things after that day.
     pub fn upcoming(&self, day: Date, most: usize) -> Vec<Planned> {
         let from = day.add(1).at(0);
-        let event = |e: &Event| Planned { start: e.start, end: e.end, title: e.title.clone(), place: e.place.clone(), link: e.link.clone(), from: Origin::Calendar };
+        let event = |e: &Event| Planned { start: e.start, end: e.end, title: e.title.clone(), place: e.place.clone(), link: e.link.clone(), picture: None, from: Origin::Calendar };
         let mut v: Vec<_> = self.events.iter().filter(|e| e.start >= from).map(event).collect();
         v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= from).map(|(i, e)| Planned::own(i, e)));
         v.extend(self.later_todos().filter(|(_, t)| t.day > day).map(|(i, t)| Planned::todo(i, t)));
@@ -1392,7 +1399,7 @@ mod tests {
     fn a_reminder_waits_for_an_answer() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true });
         let d = Date::new(2026, 12, 24);
-        let own = |title: &str, start| OwnEvent { title: title.into(), start, remind: Some(start) };
+        let own = |title: &str, start| OwnEvent { title: title.into(), start, remind: Some(start), picture: None };
         st.own = vec![own("Second", d.at(905)), own("First", d.at(900))];
         st.now = d.at(899);
         assert_eq!((st.due(), st.pill()), (None, Pill::Next(d.at(900), "First".into())));
@@ -1414,8 +1421,8 @@ mod tests {
         st.events = [("Today", 0, 700), ("Party", 1, 1200), ("Trip", 9, 480)]
             .map(|(t, n, m)| Event { title: t.into(), place: String::new(), start: d.add(n).at(m), end: d.add(n).at(m + 60), all_day: false, link: None })
             .to_vec();
-        st.own = vec![OwnEvent { title: "Dentist".into(), start: d.add(2).at(540), remind: None }];
-        let todo = |t: &str, n, done| Todo { text: t.into(), done, day: d.add(n) };
+        st.own = vec![OwnEvent { title: "Dentist".into(), start: d.add(2).at(540), remind: None, picture: None }];
+        let todo = |t: &str, n, done| Todo { text: t.into(), done, day: d.add(n), picture: None };
         st.todos = vec![todo("Milk", 0, false), todo("Pack", 2, false), todo("Done", 2, true)];
         let names = |v: Vec<Planned>| v.into_iter().map(|p| p.title).collect::<Vec<_>>();
         assert_eq!(names(st.upcoming(d, 9)), ["Party", "Pack", "Dentist", "Trip"]);
@@ -1431,7 +1438,7 @@ mod tests {
     fn the_pill_shows_events_of_your_own() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true });
         let d = Date::new(2026, 12, 24);
-        let own = |title: &str, start| OwnEvent { title: title.into(), start, remind: None };
+        let own = |title: &str, start| OwnEvent { title: title.into(), start, remind: None, picture: None };
         st.now = d.at(14 * 60 + 30);
         st.own = vec![own("Later", d.at(16 * 60)), own("Dentist", d.at(15 * 60))];
         assert_eq!(st.pill(), Pill::Next(d.at(15 * 60), "Dentist".into()));

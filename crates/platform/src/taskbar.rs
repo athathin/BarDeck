@@ -164,7 +164,36 @@ pub fn hide() {
         } else {
             save_state(state);
         }
+        sign_off();
     });
+}
+/// A taskbar that hides itself is known to every program: the maximised windows of browsers and of the terminal leave the
+/// last two pixels at its edge free, for the pointer to call it, and what is behind them shows there. Ours needs no such
+/// gap, so the hidden one gives up its edge. Explorer signs it up again now and then.
+fn sign_off() {
+    if RETURNED.load(SeqCst) || !hidden() {
+        return;
+    }
+    for h in explorer_bars() {
+        let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !unsafe { GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m) }.as_bool() {
+            continue;
+        }
+        for edge in [ABE_BOTTOM, ABE_TOP, ABE_LEFT, ABE_RIGHT] {
+            let mut d = data(h);
+            (d.uEdge, d.rc) = (edge, m.rcMonitor);
+            unsafe {
+                if SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut d) == h.0 as usize {
+                    d.hWnd = h;
+                    SHAppBarMessage(ABM_SETAUTOHIDEBAREX, &mut d);
+                }
+            }
+        }
+    }
+}
+/// The same, whenever the screens may have changed.
+pub fn free_edges() {
+    ask(sign_off);
 }
 /// Right after signing in: wait until Explorer has its taskbar, and hide it at once if it was hidden the last time.
 /// Before that our tray host would be in its way.
@@ -201,6 +230,7 @@ pub fn cover_again() {
         if !RETURNED.load(SeqCst) && hidden() {
             set_state(ABS_AUTOHIDE);
             cover();
+            sign_off();
         }
     });
 }
@@ -228,7 +258,12 @@ pub fn restore() {
         }
     };
     show();
-    set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
+    let state: u32 = t.trim().parse().unwrap_or(ABS_ALWAYSONTOP);
+    if state & ABS_AUTOHIDE != 0 {
+        // One that hid itself before gets its edge back only when it starts to do so anew.
+        set_state(state & !ABS_AUTOHIDE);
+    }
+    set_state(state);
     // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
     let _ = std::fs::remove_file(note());
     // Another copy that is still running may have hidden it in the meantime.

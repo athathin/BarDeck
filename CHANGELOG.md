@@ -16,6 +16,7 @@ Changed:
 New:
 - Hibernate, between Sleep and Sign out in the power menu, in Win+X and in search, on computers that can do it.
 - Reminders: what you add with a time shows up on the bar when it is time, and stays until you choose "Done" or "In 10 min". "Remind me in 20 minutes to…", "tonight at 8:30" and "5 January" work too. Reminders of PlanDeck still come from PlanDeck. To switch them off: Settings › Home panel.
+- Pictures for to-dos and reminders: press Ctrl+V in the panel of the clock to add a screenshot or a copied picture, with words or without. It shows small in the list and on the bar when it is time, and a click opens it. It is deleted together with its to-do or reminder.
 - Events in the calendars you added are announced 10 minutes before they begin, with a "Join" button when it is a video call (Meet, Teams, Zoom and others). The same button is in the calendar panel. 5 or 30 minutes, or never: Settings › Home panel.
 - While others can see your screen, the pill stays quiet: no messages, login codes or reminders on it until you stop sharing. They wait in the home panel. This works with programs that share through Windows, like Discord, with presentations, with a projector that shows the same picture, and with BarDeck's own recording. To switch it off: Settings › Notifications.
 - What looks like a password, an access key or a token is no longer kept in the clipboard list. To switch it off: Settings › Privacy.
@@ -24,6 +25,8 @@ New:
 - The desktop's menu has everything in one place: first what the menu of Windows 11 has, in its order and with its icons, then what programs added to the full one. Commands that apps have only in the menu of Windows 11, like PowerRename, are there too.
 
 Fixed:
+- A panel that is open stays open when you take a screenshot with Win+Shift+S or Print Screen, so it can be in the picture. Chosen from a panel, "Screenshot" still closes that panel first.
+- The thin line above the bar through which the window behind a maximised browser or terminal could be seen is gone.
 - A click on a notification goes to the right place, like the chat the message is from, and no longer only opens the program.
 - Login codes: an order number or an amount in the same message is no longer taken for the code.
 - A link in a notification can no longer start a search on another computer or a troubleshooter of Windows.

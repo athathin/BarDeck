@@ -49,7 +49,19 @@ pub fn draw(ui: &mut Ui) {
     calendar(ui, a.cut_top(MONTH));
     a.cut_top(10.0);
     let hint = if st.day == st.today() { "Lunch 13:00, buy milk, remind me 18:00…" } else { "Add to this day: lunch 13:00, buy milk…" };
-    ui.field(a.cut_bottom(FIELD), Field::Agenda, hint, Some(g::ADD), 13.0);
+    let mut line = a.cut_bottom(FIELD);
+    match &st.pasted {
+        None => ui.field(line, Field::Agenda, hint, Some(g::ADD), 13.0),
+        Some(p) => {
+            let q = line.cut_left(60.0);
+            line.cut_left(8.0);
+            thumb(ui, p, q, 8.0, Act::Unpaste);
+            let x = rect(q.right() - 19.0, q.y + 3.0, 16.0, 16.0);
+            ui.p.fill(x, 8.0, c.well);
+            ui.p.icon(g::CLOSE, x, 8.0, c.text);
+            ui.field(line, Field::Agenda, "What about it? Or just press Enter", Some(g::ADD), 13.0);
+        }
+    }
     a.cut_bottom(10.0);
     let h = rows(st).iter().map(Row::height).sum();
     ui.out.body = Some((a, h));
@@ -162,6 +174,24 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
+/// A small version of a picture, and what a click on it does.
+pub fn thumb(ui: &mut Ui, path: &str, r: Rect, round: f32, act: Act) {
+    ui.p.fill(r, round, ui.c.track);
+    if let Some(b) = Some(path).filter(|p| !p.is_empty()).and_then(|p| ui.st.icon(&format!("{}{p}", crate::icons::BIG))) {
+        ui.p.image(&b, r, round, 1.0);
+    }
+    let label = if matches!(act, Act::Unpaste) { "Remove the picture" } else { "Show the picture" };
+    ui.spot(r, label, round, act).tip = Some(label.into());
+}
+/// The picture that belongs to a line, before its words.
+fn picture(ui: &mut Ui, path: Option<&String>, r: &mut Rect) {
+    if let Some(p) = path {
+        let q = r.cut_left(40.0).center(40.0, 26.0);
+        r.cut_left(10.0);
+        thumb(ui, p, q, 5.0, Act::Url(p.clone()));
+    }
+}
+
 fn tick(ui: &Ui, b: Rect, done: bool) {
     if done {
         ui.p.fill(b, 6.0, ui.c.accent);
@@ -181,6 +211,7 @@ fn planned(ui: &mut Ui, p: &Planned, mut r: Rect) {
         r.cut_left(8.0);
         tick(ui, r.cut_left(18.0).center(18.0, 18.0), false);
         r.cut_left(10.0);
+        picture(ui, p.picture.as_ref(), &mut r);
         return ui.text(&p.title, r, 13.0, 400, c.text);
     }
     ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
@@ -201,6 +232,7 @@ fn planned(ui: &mut Ui, p: &Planned, mut r: Rect) {
     if let Some(link) = p.link.as_ref().filter(|_| !past) {
         ui.button(r.cut_right(58.0).center(52.0, 26.0), None, "Join", Kind::Primary, Act::Join(link.clone()));
     }
+    picture(ui, p.picture.as_ref(), &mut r);
     let w = ui.p.measure(&p.title, 13.0, 400).min(r.w);
     ui.text(&p.title, r, 13.0, 400, if past { c.dim } else { c.text });
     if !p.place.is_empty() && r.w - w > 60.0 {
@@ -228,6 +260,7 @@ fn next(ui: &mut Ui, p: &Planned, r: Rect) {
         _ => clock(minutes(p.start), st.h24()),
     };
     ui.text(&when, r.cut_left(68.0), 12.5, 600, c.dim);
+    picture(ui, p.picture.as_ref(), &mut r);
     ui.text(&p.title, r, 13.0, 400, c.text);
 }
 
@@ -243,6 +276,7 @@ fn todo(ui: &mut Ui, i: usize, mut r: Rect) {
         ui.right(&short(st, t.day), r.cut_right(84.0), 11.5, 400, c.faint);
         r.cut_right(8.0);
     }
+    picture(ui, t.picture.as_ref(), &mut r);
     ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
 }
 
@@ -257,8 +291,8 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 0, monitor: 0, w: 2182.0, h: 1227.0 };
         let usual = size(&st, ctx);
-        st.todos = (0..30).map(|i| Todo { text: format!("{i}"), done: false, day: st.day }).collect();
-        st.own = (0..30).map(|i| OwnEvent { title: format!("{i}"), start: st.day.at(600 + i), remind: None }).collect();
+        st.todos = (0..30).map(|i| Todo { text: format!("{i}"), done: false, day: st.day, picture: None }).collect();
+        st.own = (0..30).map(|i| OwnEvent { title: format!("{i}"), start: st.day.at(600 + i), remind: None, picture: None }).collect();
         for n in 0..12 {
             st.day = st.day.add_months(n);
             assert_eq!(size(&st, ctx), usual);

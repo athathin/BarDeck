@@ -248,7 +248,8 @@ impl App {
             }
             Act::TodoDelete(i) => {
                 if i < self.st.todos.len() {
-                    self.st.todos.remove(i);
+                    let t = self.st.todos.remove(i);
+                    self.drop_picture(t.picture);
                 }
                 self.todos_changed();
             }
@@ -273,6 +274,7 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::Unpaste => self.unpaste(),
             Act::Join(link) => {
                 if self.st.toast.as_ref().is_some_and(|t| matches!(t.to, To::Event(_))) {
                     self.dismiss(0);
@@ -319,7 +321,8 @@ impl App {
             }
             Act::EventDelete(i) => {
                 if i < self.st.own.len() {
-                    self.st.own.remove(i);
+                    let e = self.st.own.remove(i);
+                    self.drop_picture(e.picture);
                 }
                 self.events_changed();
             }
@@ -359,7 +362,7 @@ impl App {
             Act::Snap(l, z) => self.snap(l, z),
             Act::SnapNext(h) => self.snap_next(h),
             Act::SnapSkip => self.snap_skip(),
-            Act::Snip => self.snip(),
+            Act::Snip => self.snip(true),
             Act::Listen => self.listen_or_not(),
             Act::WindowsVoice => self.windows_voice(),
             Act::Run(line, admin) => self.run_line(&line, admin),
@@ -714,17 +717,25 @@ impl App {
             Field::Agenda => {
                 let today = self.st.today();
                 self.st.now = bardeck_platform::util::local_now();
-                let Some(e) = quickadd::wish(&text, self.st.now) else { return };
+                if self.st.pasted.as_deref() == Some("") {
+                    // It is still being saved, and goes on by itself then.
+                    self.hurry = true;
+                    return;
+                }
+                // A picture needs no words.
+                let bare = || self.st.pasted.as_ref().and_then(|_| quickadd::wish(format!("{text} Picture").trim(), self.st.now));
+                let Some(e) = quickadd::wish(&text, self.st.now).or_else(bare) else { return };
+                let picture = self.st.pasted.take();
                 // On another day's page a day has to be named only to mean a different one.
                 let day = if e.day == today { self.st.day } else { e.day };
                 match e.minutes {
                     None if self.st.cfg.home.todo => {
-                        self.st.todos.push(Todo { text: e.title, done: false, day });
+                        self.st.todos.push(Todo { text: e.title, done: false, day, picture });
                         self.todos_changed();
                     }
                     m => {
                         let start = day.at(m.unwrap_or(0));
-                        self.st.own.push(OwnEvent { title: e.title, start, remind: m.map(|_| start).filter(|s| *s > self.st.now) });
+                        self.st.own.push(OwnEvent { title: e.title, start, remind: m.map(|_| start).filter(|s| *s > self.st.now), picture });
                         self.st.day = day;
                         self.events_changed();
                     }
@@ -862,8 +873,9 @@ impl App {
     /// To-dos ticked off before today have done their duty.
     pub fn tidy(&mut self) {
         let today = self.st.today();
-        self.st.todos.retain(|t| !(t.done && t.day < today));
         let old = self.st.now - 90 * 86400;
-        self.st.own.retain(|e| e.start > old);
+        let todos = self.st.todos.extract_if(.., |t| t.done && t.day < today).filter_map(|t| t.picture);
+        let gone: Vec<_> = todos.chain(self.st.own.extract_if(.., |e| e.start <= old).filter_map(|e| e.picture)).collect();
+        gone.into_iter().for_each(|p| self.drop_picture(Some(p)));
     }
 }

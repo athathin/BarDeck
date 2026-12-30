@@ -96,6 +96,46 @@ impl App {
             self.offer(id, p);
         }
     }
+    /// A picture from the clipboard, for the to-do or reminder that is being written.
+    pub fn paste_picture(&mut self, c: bardeck_platform::clipboard::Clip) {
+        use bardeck_platform::clipboard::Clip;
+        if matches!(&c, Clip::Text(_)) || matches!(&c, Clip::Files(f) if f.len() != 1 || !crate::jobs::is_picture(&f[0])) {
+            return;
+        }
+        self.unpaste();
+        self.st.pasted = Some(String::new());
+        let link = self.link.clone();
+        util::thread("paste", move || link.send(crate::jobs::Msg::Pasted(crate::jobs::keep_note_picture(c))));
+    }
+    pub fn pasted(&mut self, path: Option<String>) {
+        // Taken away again before it was there.
+        if self.st.pasted.is_none() {
+            return self.drop_picture(path);
+        }
+        self.unpaste();
+        let failed = path.is_none();
+        self.st.pasted = path;
+        if failed {
+            self.hurry = false;
+            self.say("That did not work", "The picture could not be saved");
+        } else if std::mem::take(&mut self.hurry) {
+            self.submit(Field::Agenda);
+        }
+    }
+    /// The picture is not wanted after all.
+    pub fn unpaste(&mut self) {
+        let old = self.st.pasted.take();
+        self.drop_picture(old);
+        self.dirty |= topic::VIEW | topic::EDIT | topic::AGENDA;
+    }
+    /// What it belonged to is gone.
+    pub fn drop_picture(&mut self, path: Option<String>) {
+        let Some(p) = path else { return };
+        if std::path::Path::new(&p).parent().is_some_and(|d| d == crate::jobs::note_pictures()) {
+            self.st.icons.borrow_mut().remove(&format!("{BIG}{p}"));
+            let _ = std::fs::remove_file(&p);
+        }
+    }
     /// A download is complete: offer to open it.
     pub fn downloaded(&mut self, d: bardeck_platform::downloads::Download) {
         let a = &self.st.cfg.alerts;

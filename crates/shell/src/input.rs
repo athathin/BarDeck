@@ -911,11 +911,11 @@ impl App {
                     }
                 }
             }
-            VK_V if ctrl => {
-                if let Some(clipboard::Clip::Text(s)) = clipboard::read(host) {
-                    t.insert(&s);
-                }
-            }
+            VK_V if ctrl => match clipboard::read(host) {
+                Some(clipboard::Clip::Text(s)) => t.insert(&s),
+                Some(c) if f == Field::Agenda => self.paste_picture(c),
+                _ => {}
+            },
             _ => return false,
         }
         self.dirty |= topic::EDIT;
@@ -1053,6 +1053,11 @@ impl App {
             }
             VK_APPS | VK_F10 if (k == VK_APPS || shift) && !menu => return self.press_focus(true),
             _ => {}
+        }
+        if k == VK_V && ctrl && self.st.field.is_none() && self.panel() == Some(&What::Clock) {
+            // Pasting begins a line as typing does.
+            self.focus = None;
+            self.set_field(Some(Field::Agenda));
         }
         if let (Some(f), None) = (self.st.field, self.focus) {
             if self.edit_key(f, k, ctrl, shift) {
@@ -1288,7 +1293,7 @@ impl App {
             Key::Emoji if self.panel() == Some(&What::Emoji) => self.close(true),
             Key::Emoji => self.emoji_here(),
             Key::Files => self.files(),
-            Key::Snip => self.snip(),
+            Key::Snip => self.snip(false),
             Key::Snap => toggle(self, What::Snap),
             Key::Game => toggle(self, What::Game),
             Key::Voice if self.panel() == Some(&What::Voice) => self.close(false),

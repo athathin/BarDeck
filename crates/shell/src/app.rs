@@ -59,6 +59,8 @@ const LOOK: u64 = 24 * 60 * 60_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Minute,
+    /// Is the screenshot done, for which a panel stayed open?
+    Pictured,
     Second,
     Stats,
     /// Something the pill shows has run out.
@@ -254,7 +256,7 @@ pub struct App {
     /// When our Start was closed, if it was what was open last.
     closed: Option<Instant>,
     before: isize,
-    active: bool,
+    pub active: bool,
     tray_menu: Option<TrayMenu>,
     /// The program whose icon had the right button last, and what it showed before.
     pub tray_popup: Option<(u32, Vec<isize>)>,
@@ -288,6 +290,10 @@ pub struct App {
     pub pasting: Option<crate::clips::Pasting>,
     /// The keyboard is with another window for a moment, to write there what was chosen in the open panel.
     pub away: bool,
+    /// Our own tool for screenshots is open.
+    pub snipping: bool,
+    /// Enter was pressed before the pasted picture was saved.
+    pub hurry: bool,
     /// Listens while Win+H is open.
     pub voice: Option<bardeck_platform::speech::Listening>,
     pub flight: Option<crate::clips::Flight>,
@@ -437,6 +443,8 @@ impl App {
             overview: false,
             pasting: None,
             away: false,
+            snipping: false,
+            hurry: false,
             voice: None,
             flight: None,
             shots: Default::default(),
@@ -747,6 +755,7 @@ impl App {
             }
             Tick::Cover => taskbar::cover(),
             Tick::Strip => self.check_strips(),
+            Tick::Pictured => self.after_picture(),
             Tick::Instead => self.start_instead(),
             Tick::Spring => self.spring(),
             Tick::Arrive => self.arrive(),
@@ -903,6 +912,12 @@ impl App {
                     self.leave_bar(false);
                 }
                 if !on && self.away {
+                    return;
+                }
+                if !on && !self.soft && self.shown.panel.is_some() && self.pictured() {
+                    if !self.snipping {
+                        self.later(Tick::Pictured, 300);
+                    }
                     return;
                 }
                 if !on && self.instead.is_some_and(|i| i.0 == wins::foreground()) && self.panel() == Some(&What::Start) {
@@ -1449,7 +1464,12 @@ impl App {
             Msg::Read(t) => self.read(t),
             Msg::Record(e) => self.recorded(e),
             Msg::Shot(s) => self.snipped(s),
-            Msg::FilmScreen => self.record(false),
+            Msg::FilmScreen => {
+                self.close(true);
+                self.record(false);
+            }
+            Msg::SnipOver => self.snip_over(),
+            Msg::Pasted(p) => self.pasted(p),
             Msg::Unmoved => self.say("That window stays where it is", "Windows does not let others move a program that runs as administrator"),
             Msg::Voice(n, h) => self.heard(n, h),
             Msg::Gifs(n, r) => self.got_gifs(n, r),
@@ -1696,6 +1716,9 @@ impl App {
         self.check_strips();
     }
     fn check_strips(&mut self) {
+        if self.st.cfg.general.replace_taskbar && !self.run.trial {
+            taskbar::free_edges();
+        }
         let mut again = false;
         for s in &mut self.screens {
             again |= s.check_strip(&self.st);
@@ -3131,6 +3154,7 @@ impl App {
         os::record::finish(Duration::from_secs(5));
         self.screen_time();
         self.drop_native();
+        self.unpaste();
         self.save();
         self.keep_timer();
         audio::stop_listening();
