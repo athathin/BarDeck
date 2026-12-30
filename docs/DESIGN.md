@@ -295,7 +295,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 ## Trying things
 
 - `bardeck --try` starts beside the taskbar and takes no keys.
-- `bardeck --render <view> out.png [light] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
+- `bardeck --render <view> out.png [light] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `bar-both`, `status-low`, `home`,
   `calendar`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `BARDECK_HOME` is the data folder. Two copies with different folders can run at once.
 - `BARDECK_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `BARDECK_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.

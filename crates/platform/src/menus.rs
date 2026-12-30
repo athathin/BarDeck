@@ -377,7 +377,7 @@ fn mark(lines: &mut [Line], ids: &[u32]) {
     for (i, l) in lines.iter_mut().enumerate().filter(|(_, l)| !l.label.is_empty()) {
         l.sign = match i {
             _ if i > end => settings.then(|| if i == end + 1 { Sign::Display } else { Sign::Look }),
-            _ if i > new => Some(Sign::New).filter(|_| i == new + 1),
+            _ if i > new => (i == new + 1).then_some(Sign::New),
             _ => FIXED.iter().find(|f| f.0 == ids[i]).map(|f| f.1),
         };
         l.extra = i < new && l.sign.is_none();

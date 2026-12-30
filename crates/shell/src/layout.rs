@@ -135,10 +135,10 @@ fn share(st: &State, sh: &Shared, ctx: &mut Ctx, items: &mut Vec<Item<Island>>) 
         }
         // Nothing but the bar itself is left: the apps that do not fit go behind their "more" button.
         let Some(apps) = items.iter_mut().find(|i| i.kind == Island::Apps) else { break false };
-        ctx.apps = fit_apps(st.tasks.len(), bar::SLOT, 10.0 + bar::SLOT, room - (wants(*ctx) - apps.w));
+        let rest = wants(*ctx) - apps.w;
+        ctx.apps = fit_apps(st.tasks.len(), bar::SLOT, 10.0 + bar::SLOT, room - rest);
         apps.w = bar::size(st, sh, *ctx, Island::Apps).0;
-        let all = items.iter().map(|i| if speaks(i.kind) { bar::size(st, sh, *ctx, i.kind).0 } else { i.w } + GAP).sum::<f32>() - GAP;
-        break all <= room;
+        break rest + apps.w <= room;
     };
     items.iter_mut().filter(|i| i.kind == Island::Pill).for_each(|i| i.w = bar::size(st, sh, *ctx, Island::Pill).0);
     fits

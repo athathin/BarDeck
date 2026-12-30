@@ -3,7 +3,7 @@
 What changed in each version of BarDeck. The newest version is always on the
 [releases page](https://github.com/athathin/BarDeck/releases/latest), and BarDeck installs it by itself (Settings › System).
 
-## 0.1.4 (not released yet)
+## 0.1.4 (30 Dec 2026)
 
 Changed:
 - The middle part of the bar always has the same width, whether it shows a greeting, music, the volume, a timer or the next appointment, so the rest of the bar stands still. Only notifications and calls make it wider. Long titles of songs scroll.

@@ -103,6 +103,8 @@ impl App {
             return;
         }
         self.unpaste();
+        // An Enter that waited for the one before does not count for this one.
+        self.hurry = false;
         self.st.pasted = Some(String::new());
         let link = self.link.clone();
         util::thread("paste", move || link.send(crate::jobs::Msg::Pasted(crate::jobs::keep_note_picture(c))));

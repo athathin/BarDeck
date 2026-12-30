@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "bardeck-compose"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "bardeck-motion",
  "bardeck-shapes",
@@ -15,7 +15,7 @@ dependencies = [
 
 [[package]]
 name = "bardeck-core"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "bardeck-shapes",
  "memchr",
@@ -26,11 +26,11 @@ dependencies = [
 
 [[package]]
 name = "bardeck-motion"
-version = "0.1.3"
+version = "0.1.4"
 
 [[package]]
 name = "bardeck-platform"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "bardeck-core",
  "serde",
@@ -42,14 +42,14 @@ dependencies = [
 
 [[package]]
 name = "bardeck-shapes"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "bardeck-shell"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "bardeck-compose",
  "bardeck-core",
