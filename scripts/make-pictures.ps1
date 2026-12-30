@@ -45,8 +45,8 @@ $night = @(@(0.1, 0.1, 0.5, '#1E4C9A'), @(0.95, 0.15, 0.45, '#6A48D8'), @(0.6, 1
 $day = @(@(0.1, 0.1, 0.5, '#BFD8FF'), @(0.95, 0.15, 0.45, '#CDBFFF'), @(0.6, 1.0, 0.45, '#E3CCF5'), @(0.25, 1.0, 0.3, '#BFEBE4'))
 $dark = 'accent=#7c5cff'; $light = @('light', 'accent=#7c5cff')   # the purple of the Deck apps
 
-$b = New-Wall 1920 1040 '#0D1020' $night
-Add-View $b 'quick' 280 950 @($dark); Add-View $b 'home' 810 950 @($dark); Add-View $b 'start' 1480 950 @($dark); Add-View $b 'bar' 960 1040 @($dark)
+$b = New-Wall 2400 1040 '#0D1020' $night
+Add-View $b 'quick' 270 950 @($dark); Add-View $b 'home' 780 950 @($dark); Add-View $b 'calendar' 1290 950 @($dark); Add-View $b 'start' 1950 950 @($dark); Add-View $b 'bar' 1200 1040 @($dark)
 Save-Jpeg $b 'dark'
 $b = New-Wall 1920 1040 '#EEF0F6' $day
 Add-View $b 'weather' 280 950 $light; Add-View $b 'home' 810 950 $light; Add-View $b 'start' 1480 950 $light; Add-View $b 'bar' 960 1040 $light
